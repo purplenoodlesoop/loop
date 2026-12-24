@@ -1,0 +1,1 @@
+Your ticket is in Check. You did not build this. Use it as its user would, look at what it touches, and read the change last. Your worktree is `$LOOP_WORK/<number>-check`. Land it, or send it back to `todo` with what is wrong. After two times back, ask the owner.

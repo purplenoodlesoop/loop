@@ -1,0 +1,870 @@
+/// The messages and methods of `desk/v1/claude.proto`, written by protoc-gen-kelp. Do not edit.
+
+import Lib.Protobuf (Described, ProtoFile, Schema)
+import Lib.Rpc (Unary)
+import Std.Bytes (Bytes)
+import Std.Map (Map)
+import Google.Protobuf.Timestamp
+
+type Priority = PriorityUnspecified | PriorityNext | PriorityNow | UnknownPriority(Int32)
+
+type TurnState =
+  | TurnStateUnspecified
+  | TurnStateIdle
+  | TurnStateWorking
+  | TurnStateWaitingForYou
+  | TurnStateFailed
+  | TurnStateStarting
+  | UnknownTurnState(Int32)
+
+type McpStatus =
+  | McpStatusUnspecified
+  | McpStatusConnected
+  | McpStatusFailed
+  | McpStatusNeedsSignIn
+  | McpStatusDisabled
+  | McpStatusPending
+  | UnknownMcpStatus(Int32)
+
+type TaskStatus =
+  | TaskStatusUnspecified
+  | TaskStatusPending
+  | TaskStatusInProgress
+  | TaskStatusCompleted
+  | UnknownTaskStatus(Int32)
+
+type Phase =
+  | PhaseUnspecified
+  | PhaseStarting
+  | PhaseThinking
+  | PhaseResponding
+  | PhaseTool
+  | PhaseCompacting
+  | PhaseRequesting
+  | PhaseRetrying
+  | UnknownPhase(Int32)
+
+type RunKind =
+  | RunKindUnspecified
+  | RunKindAgent
+  | RunKindShell
+  | RunKindMonitor
+  | RunKindWorkflow
+  | RunKindOther
+  | UnknownRunKind(Int32)
+
+type RunStatus =
+  | RunStatusUnspecified
+  | RunStatusRunning
+  | RunStatusCompleted
+  | RunStatusFailed
+  | RunStatusStopped
+  | UnknownRunStatus(Int32)
+
+/// An image travels by key wherever it repeats: a tab's state names its draft
+/// and queued images by key alone, and ReadImage serves the bytes. A request
+/// that brings a new image carries its data; one that names a kept image
+/// carries its key.
+type Image(String mediaType as "1", Bytes data as "2", String key as "3")
+
+instance Described<Image> {
+  schema() { Schema(name = "desk.v1.Image", file = protoFile) }
+}
+
+type QueuedMessage(String id as "1", String text as "2", Array<Image> images as "3")
+
+instance Described<QueuedMessage> {
+  schema() { Schema(name = "desk.v1.QueuedMessage", file = protoFile) }
+}
+
+type Draft(String text as "1", Array<Image> images as "2")
+
+instance Described<Draft> {
+  schema() { Schema(name = "desk.v1.Draft", file = protoFile) }
+}
+
+type ContextUsage(UInt64 usedTokens as "1", UInt64 maxTokens as "2")
+
+instance Described<ContextUsage> {
+  schema() { Schema(name = "desk.v1.ContextUsage", file = protoFile) }
+}
+
+type McpServer(String name as "1", McpStatus status as "2", String error as "3")
+
+instance Described<McpServer> {
+  schema() { Schema(name = "desk.v1.McpServer", file = protoFile) }
+}
+
+type TaskItem(String content as "1", TaskStatus status as "2", String activeForm as "3")
+
+instance Described<TaskItem> {
+  schema() { Schema(name = "desk.v1.TaskItem", file = protoFile) }
+}
+
+type Retry(
+  UInt32 attempt as "1",
+  UInt32 maxAttempts as "2",
+  Option<Timestamp.Timestamp> nextAt as "3",
+  String error as "4",
+  UInt32 httpStatus as "5"
+)
+
+instance Described<Retry> {
+  schema() { Schema(name = "desk.v1.Retry", file = protoFile) }
+}
+
+type Liveness(
+  Option<Timestamp.Timestamp> turnStartedAt as "1",
+  Phase phase as "2",
+  Option<Timestamp.Timestamp> phaseStartedAt as "3",
+  String tool as "4",
+  String toolSummary as "5",
+  UInt64 outputTokens as "6",
+  String thought as "7",
+  UInt32 runningSubagents as "8",
+  UInt32 runningTools as "9",
+  Option<Timestamp.Timestamp> toolStartedAt as "10",
+  Option<Retry> retry as "11"
+)
+
+instance Described<Liveness> {
+  schema() { Schema(name = "desk.v1.Liveness", file = protoFile) }
+}
+
+type BackgroundTask(String id as "1", String kind as "2", String description as "3")
+
+instance Described<BackgroundTask> {
+  schema() { Schema(name = "desk.v1.BackgroundTask", file = protoFile) }
+}
+
+type Run(
+  String id as "1",
+  String toolUseId as "2",
+  RunKind kind as "3",
+  String description as "4",
+  String agentType as "5",
+  String command as "6",
+  Bool background as "7",
+  RunStatus status as "8",
+  Option<Timestamp.Timestamp> startedAt as "9",
+  Option<Timestamp.Timestamp> endedAt as "10",
+  UInt64 tokens as "11",
+  UInt32 toolUses as "12",
+  String lastTool as "13",
+  String lastSummary as "14",
+  String summary as "15",
+  String error as "16",
+  String parentId as "17",
+  Bool hasOutput as "18"
+)
+
+instance Described<Run> {
+  schema() { Schema(name = "desk.v1.Run", file = protoFile) }
+}
+
+type ClaudeTabState(
+  String tabId as "1",
+  String sessionId as "2",
+  TurnState turn as "3",
+  String model as "4",
+  String effort as "5",
+  String permissionMode as "6",
+  Option<ContextUsage> context as "7",
+  Array<McpServer> mcpServers as "8",
+  Array<TaskItem> tasks as "9",
+  Array<QueuedMessage> queue as "10",
+  Option<Draft> draft as "11",
+  String failure as "12",
+  Array<String> slashCommands as "13",
+  Option<Liveness> liveness as "14",
+  Array<BackgroundTask> background as "15",
+  Array<Run> runs as "16",
+  /// Agent tabs only: the provider of the agent's current model when the
+  /// agent reports it, and the agent's own sign-in command once the agent
+  /// has said it needs authentication.
+  String provider as "17",
+  String signIn as "18",
+  /// Claude Code's guess at the owner's next prompt, sent after a turn ends;
+  /// empty once the owner sends anything.
+  String suggestion as "19",
+  /// Claude tabs only: the share of the weekly limit this tab has used this
+  /// week, from 0 to 1, as deskd attributes it from the cost Claude Code
+  /// reports per turn; 0 while nothing is known.
+  Float weekShare as "20"
+)
+
+instance Described<ClaudeTabState> {
+  schema() { Schema(name = "desk.v1.ClaudeTabState", file = protoFile) }
+}
+
+type AgentUsage(
+  UInt32 toolUses as "1",
+  UInt64 tokens as "2",
+  UInt64 durationMs as "3",
+  Bool background as "4"
+)
+
+instance Described<AgentUsage> {
+  schema() { Schema(name = "desk.v1.AgentUsage", file = protoFile) }
+}
+
+type ToolCall(
+  String toolUseId as "1",
+  String name as "2",
+  String summary as "3",
+  String inputJson as "4",
+  String result as "5",
+  Bool isError as "6",
+  Bool done as "7",
+  String diff as "8",
+  Option<AgentUsage> agent as "9",
+  /// Its input and result were left out of a brief history; ReadItem has them.
+  Bool trimmed as "10"
+)
+
+instance Described<ToolCall> {
+  schema() { Schema(name = "desk.v1.ToolCall", file = protoFile) }
+}
+
+type PermissionRequest(
+  String requestId as "1",
+  String toolName as "2",
+  String inputJson as "3",
+  String summary as "4",
+  Bool answered as "5",
+  Bool allowed as "6"
+)
+
+instance Described<PermissionRequest> {
+  schema() { Schema(name = "desk.v1.PermissionRequest", file = protoFile) }
+}
+
+type QuestionOption(String label as "1", String description as "2")
+
+instance Described<QuestionOption> {
+  schema() { Schema(name = "desk.v1.QuestionOption", file = protoFile) }
+}
+
+type Question(
+  String header as "1",
+  String question as "2",
+  Array<QuestionOption> options as "3",
+  Bool multiSelect as "4"
+)
+
+instance Described<Question> {
+  schema() { Schema(name = "desk.v1.Question", file = protoFile) }
+}
+
+type QuestionRequest(
+  String requestId as "1",
+  Array<Question> questions as "2",
+  Bool answered as "3",
+  Map<String, String> answers as "4"
+)
+
+instance Described<QuestionRequest> {
+  schema() { Schema(name = "desk.v1.QuestionRequest", file = protoFile) }
+}
+
+type PlanRequest(
+  String requestId as "1",
+  String plan as "2",
+  Bool answered as "3",
+  Bool approved as "4"
+)
+
+instance Described<PlanRequest> {
+  schema() { Schema(name = "desk.v1.PlanRequest", file = protoFile) }
+}
+
+type ClaudeNotice(String summary as "1", String text as "2")
+
+instance Described<ClaudeNotice> {
+  schema() { Schema(name = "desk.v1.ClaudeNotice", file = protoFile) }
+}
+
+type Content =
+  | UserText(String userText as "10")
+  | AssistantText(String assistantText as "11")
+  | Thinking(String thinking as "12")
+  | ContentToolCall(ToolCall toolCall as "13")
+  | Permission(PermissionRequest permission as "14")
+  | ContentQuestion(QuestionRequest question as "15")
+  | Plan(PlanRequest plan as "16")
+  | Compaction(String compaction as "17")
+  | Notice(String notice as "18")
+  | Interrupted(String interrupted as "19")
+  | ContentClaudeNotice(ClaudeNotice claudeNotice as "22")
+  /// A finished turn: how long Claude worked on it, in milliseconds.
+  | WorkedMs(UInt64 workedMs as "23")
+
+type Item(
+  String id as "1",
+  String parentToolUseId as "2",
+  Option<Timestamp.Timestamp> at as "3",
+  Option<Content> content,
+  UInt32 userImageCount as "20",
+  Array<String> userImageKeys as "21"
+)
+
+instance Described<Item> {
+  schema() { Schema(name = "desk.v1.Item", file = protoFile) }
+}
+
+type SendRequest(
+  String tabId as "1",
+  String text as "2",
+  Array<Image> images as "3",
+  Priority priority as "4"
+)
+
+instance Described<SendRequest> {
+  schema() { Schema(name = "desk.v1.SendRequest", file = protoFile) }
+}
+
+type SendResponse(String queuedId as "1")
+
+instance Described<SendResponse> {
+  schema() { Schema(name = "desk.v1.SendResponse", file = protoFile) }
+}
+
+type EditQueuedRequest(String tabId as "1", String queuedId as "2", String text as "3")
+
+instance Described<EditQueuedRequest> {
+  schema() { Schema(name = "desk.v1.EditQueuedRequest", file = protoFile) }
+}
+
+type EditQueuedResponse
+
+instance Described<EditQueuedResponse> {
+  schema() { Schema(name = "desk.v1.EditQueuedResponse", file = protoFile) }
+}
+
+type ReorderQueuedRequest(String tabId as "1", Array<String> queuedIds as "2")
+
+instance Described<ReorderQueuedRequest> {
+  schema() { Schema(name = "desk.v1.ReorderQueuedRequest", file = protoFile) }
+}
+
+type ReorderQueuedResponse
+
+instance Described<ReorderQueuedResponse> {
+  schema() { Schema(name = "desk.v1.ReorderQueuedResponse", file = protoFile) }
+}
+
+type DropQueuedRequest(String tabId as "1", String queuedId as "2")
+
+instance Described<DropQueuedRequest> {
+  schema() { Schema(name = "desk.v1.DropQueuedRequest", file = protoFile) }
+}
+
+type DropQueuedResponse
+
+instance Described<DropQueuedResponse> {
+  schema() { Schema(name = "desk.v1.DropQueuedResponse", file = protoFile) }
+}
+
+type InterruptRequest(String tabId as "1")
+
+instance Described<InterruptRequest> {
+  schema() { Schema(name = "desk.v1.InterruptRequest", file = protoFile) }
+}
+
+type InterruptResponse
+
+instance Described<InterruptResponse> {
+  schema() { Schema(name = "desk.v1.InterruptResponse", file = protoFile) }
+}
+
+type Allow
+
+instance Described<Allow> {
+  schema() { Schema(name = "desk.v1.Allow", file = protoFile) }
+}
+
+type Deny(String message as "1")
+
+instance Described<Deny> {
+  schema() { Schema(name = "desk.v1.Deny", file = protoFile) }
+}
+
+type Answers(Map<String, String> answers as "1")
+
+instance Described<Answers> {
+  schema() { Schema(name = "desk.v1.Answers", file = protoFile) }
+}
+
+type Answer =
+  | AnswerAllow(Allow allow as "3")
+  | AnswerDeny(Deny deny as "4")
+  | AnswerAnswers(Answers answers as "5")
+
+type AnswerRequest(String tabId as "1", String requestId as "2", Option<Answer> answer)
+
+instance Described<AnswerRequest> {
+  schema() { Schema(name = "desk.v1.AnswerRequest", file = protoFile) }
+}
+
+type AnswerResponse
+
+instance Described<AnswerResponse> {
+  schema() { Schema(name = "desk.v1.AnswerResponse", file = protoFile) }
+}
+
+type SetPermissionModeRequest(String tabId as "1", String mode as "2")
+
+instance Described<SetPermissionModeRequest> {
+  schema() { Schema(name = "desk.v1.SetPermissionModeRequest", file = protoFile) }
+}
+
+type SetPermissionModeResponse
+
+instance Described<SetPermissionModeResponse> {
+  schema() { Schema(name = "desk.v1.SetPermissionModeResponse", file = protoFile) }
+}
+
+type SetModelRequest(String tabId as "1", String model as "2")
+
+instance Described<SetModelRequest> {
+  schema() { Schema(name = "desk.v1.SetModelRequest", file = protoFile) }
+}
+
+type SetModelResponse
+
+instance Described<SetModelResponse> {
+  schema() { Schema(name = "desk.v1.SetModelResponse", file = protoFile) }
+}
+
+type SetEffortRequest(String tabId as "1", String effort as "2")
+
+instance Described<SetEffortRequest> {
+  schema() { Schema(name = "desk.v1.SetEffortRequest", file = protoFile) }
+}
+
+type SetEffortResponse
+
+instance Described<SetEffortResponse> {
+  schema() { Schema(name = "desk.v1.SetEffortResponse", file = protoFile) }
+}
+
+type ListModelsRequest(String tabId as "1")
+
+instance Described<ListModelsRequest> {
+  schema() { Schema(name = "desk.v1.ListModelsRequest", file = protoFile) }
+}
+
+type Model(String value as "1", String displayName as "2", Array<String> efforts as "3")
+
+instance Described<Model> {
+  schema() { Schema(name = "desk.v1.Model", file = protoFile) }
+}
+
+type ListModelsResponse(Array<Model> models as "1")
+
+instance Described<ListModelsResponse> {
+  schema() { Schema(name = "desk.v1.ListModelsResponse", file = protoFile) }
+}
+
+type ReconnectMcpRequest(String tabId as "1", String name as "2")
+
+instance Described<ReconnectMcpRequest> {
+  schema() { Schema(name = "desk.v1.ReconnectMcpRequest", file = protoFile) }
+}
+
+type ReconnectMcpResponse
+
+instance Described<ReconnectMcpResponse> {
+  schema() { Schema(name = "desk.v1.ReconnectMcpResponse", file = protoFile) }
+}
+
+type ToggleMcpRequest(String tabId as "1", String name as "2", Bool enabled as "3")
+
+instance Described<ToggleMcpRequest> {
+  schema() { Schema(name = "desk.v1.ToggleMcpRequest", file = protoFile) }
+}
+
+type ToggleMcpResponse
+
+instance Described<ToggleMcpResponse> {
+  schema() { Schema(name = "desk.v1.ToggleMcpResponse", file = protoFile) }
+}
+
+type SaveDraftRequest(String tabId as "1", Option<Draft> draft as "2")
+
+instance Described<SaveDraftRequest> {
+  schema() { Schema(name = "desk.v1.SaveDraftRequest", file = protoFile) }
+}
+
+type SaveDraftResponse(Option<Draft> draft as "1")
+
+instance Described<SaveDraftResponse> {
+  schema() { Schema(name = "desk.v1.SaveDraftResponse", file = protoFile) }
+}
+
+type SavePasteRequest(String text as "1")
+
+instance Described<SavePasteRequest> {
+  schema() { Schema(name = "desk.v1.SavePasteRequest", file = protoFile) }
+}
+
+type SavePasteResponse(String path as "1")
+
+instance Described<SavePasteResponse> {
+  schema() { Schema(name = "desk.v1.SavePasteResponse", file = protoFile) }
+}
+
+/// A tab's conversation: all of it, or a page of whole turns, the newest first
+/// and then the ones before.
+type HistoryRequest(
+  String tabId as "1",
+  Bool paged as "2",
+  /// The first item the caller has: the page is the turns before it. Empty for
+  /// the last turns.
+  String before as "3",
+  /// Large tool inputs and results are left out (ToolCall.trimmed).
+  Bool brief as "4"
+)
+
+instance Described<HistoryRequest> {
+  schema() { Schema(name = "desk.v1.HistoryRequest", file = protoFile) }
+}
+
+type HistoryResponse(
+  Array<Item> items as "1",
+  Option<ClaudeTabState> state as "2",
+  UInt64 sequence as "3",
+  /// The conversation goes on before these items.
+  Bool earlier as "4"
+)
+
+instance Described<HistoryResponse> {
+  schema() { Schema(name = "desk.v1.HistoryResponse", file = protoFile) }
+}
+
+type RewindRequest(
+  String tabId as "1",
+  /// The message, by its item's id.
+  String itemId as "2"
+)
+
+instance Described<RewindRequest> {
+  schema() { Schema(name = "desk.v1.RewindRequest", file = protoFile) }
+}
+
+type RewindResponse
+
+instance Described<RewindResponse> {
+  schema() { Schema(name = "desk.v1.RewindResponse", file = protoFile) }
+}
+
+type ReadItemRequest(String tabId as "1", String itemId as "2")
+
+instance Described<ReadItemRequest> {
+  schema() { Schema(name = "desk.v1.ReadItemRequest", file = protoFile) }
+}
+
+type ReadItemResponse(Option<Item> item as "1")
+
+instance Described<ReadItemResponse> {
+  schema() { Schema(name = "desk.v1.ReadItemResponse", file = protoFile) }
+}
+
+type ReadImageRequest(String key as "1")
+
+instance Described<ReadImageRequest> {
+  schema() { Schema(name = "desk.v1.ReadImageRequest", file = protoFile) }
+}
+
+type ReadImageResponse(Option<Image> image as "1")
+
+instance Described<ReadImageResponse> {
+  schema() { Schema(name = "desk.v1.ReadImageResponse", file = protoFile) }
+}
+
+type PromptsRequest(String tabId as "1")
+
+instance Described<PromptsRequest> {
+  schema() { Schema(name = "desk.v1.PromptsRequest", file = protoFile) }
+}
+
+type PromptsResponse(Array<String> prompts as "1")
+
+instance Described<PromptsResponse> {
+  schema() { Schema(name = "desk.v1.PromptsResponse", file = protoFile) }
+}
+
+type ListSessionsRequest(String projectId as "1")
+
+instance Described<ListSessionsRequest> {
+  schema() { Schema(name = "desk.v1.ListSessionsRequest", file = protoFile) }
+}
+
+type SessionSummary(
+  String sessionId as "1",
+  String title as "2",
+  Option<Timestamp.Timestamp> lastModified as "3"
+)
+
+instance Described<SessionSummary> {
+  schema() { Schema(name = "desk.v1.SessionSummary", file = protoFile) }
+}
+
+type ListSessionsResponse(Array<SessionSummary> sessions as "1")
+
+instance Described<ListSessionsResponse> {
+  schema() { Schema(name = "desk.v1.ListSessionsResponse", file = protoFile) }
+}
+
+type ReadRunOutputRequest(String tabId as "1", String runId as "2")
+
+instance Described<ReadRunOutputRequest> {
+  schema() { Schema(name = "desk.v1.ReadRunOutputRequest", file = protoFile) }
+}
+
+type ReadRunOutputResponse(String text as "1", Bool truncated as "2")
+
+instance Described<ReadRunOutputResponse> {
+  schema() { Schema(name = "desk.v1.ReadRunOutputResponse", file = protoFile) }
+}
+
+type StopRunRequest(String tabId as "1", String runId as "2")
+
+instance Described<StopRunRequest> {
+  schema() { Schema(name = "desk.v1.StopRunRequest", file = protoFile) }
+}
+
+type StopRunResponse
+
+instance Described<StopRunResponse> {
+  schema() { Schema(name = "desk.v1.StopRunResponse", file = protoFile) }
+}
+
+/// Text found in the conversations of every tab: the owner's messages and
+/// the replies, newest first.
+type SearchRequest(String query as "1")
+
+instance Described<SearchRequest> {
+  schema() { Schema(name = "desk.v1.SearchRequest", file = protoFile) }
+}
+
+type SearchHit(
+  String tabId as "1",
+  String itemId as "2",
+  /// The words around the first match, on one line.
+  String snippet as "3",
+  Option<Timestamp.Timestamp> at as "4",
+  /// Whether the owner wrote it, rather than the reply.
+  Bool owner as "5"
+)
+
+instance Described<SearchHit> {
+  schema() { Schema(name = "desk.v1.SearchHit", file = protoFile) }
+}
+
+type SearchResponse(Array<SearchHit> hits as "1")
+
+instance Described<SearchResponse> {
+  schema() { Schema(name = "desk.v1.SearchResponse", file = protoFile) }
+}
+
+Unary<SendRequest, SendResponse> claudeSend = Unary(path = "/desk.v1.Claude/Send")
+
+Unary<EditQueuedRequest, EditQueuedResponse> claudeEditQueued =
+  Unary(path = "/desk.v1.Claude/EditQueued")
+
+Unary<ReorderQueuedRequest, ReorderQueuedResponse> claudeReorderQueued =
+  Unary(path = "/desk.v1.Claude/ReorderQueued")
+
+Unary<DropQueuedRequest, DropQueuedResponse> claudeDropQueued =
+  Unary(path = "/desk.v1.Claude/DropQueued")
+
+Unary<InterruptRequest, InterruptResponse> claudeInterrupt =
+  Unary(path = "/desk.v1.Claude/Interrupt")
+
+Unary<AnswerRequest, AnswerResponse> claudeAnswer = Unary(path = "/desk.v1.Claude/Answer")
+
+Unary<SetPermissionModeRequest, SetPermissionModeResponse> claudeSetPermissionMode =
+  Unary(path = "/desk.v1.Claude/SetPermissionMode")
+
+Unary<SetModelRequest, SetModelResponse> claudeSetModel = Unary(path = "/desk.v1.Claude/SetModel")
+
+Unary<SetEffortRequest, SetEffortResponse> claudeSetEffort =
+  Unary(path = "/desk.v1.Claude/SetEffort")
+
+Unary<ListModelsRequest, ListModelsResponse> claudeListModels =
+  Unary(path = "/desk.v1.Claude/ListModels")
+
+Unary<ReconnectMcpRequest, ReconnectMcpResponse> claudeReconnectMcp =
+  Unary(path = "/desk.v1.Claude/ReconnectMcp")
+
+Unary<ToggleMcpRequest, ToggleMcpResponse> claudeToggleMcp =
+  Unary(path = "/desk.v1.Claude/ToggleMcp")
+
+Unary<SaveDraftRequest, SaveDraftResponse> claudeSaveDraft =
+  Unary(path = "/desk.v1.Claude/SaveDraft")
+
+Unary<SavePasteRequest, SavePasteResponse> claudeSavePaste =
+  Unary(path = "/desk.v1.Claude/SavePaste")
+
+Unary<HistoryRequest, HistoryResponse> claudeHistory = Unary(path = "/desk.v1.Claude/History")
+
+/// One item whole, such as a tool call a brief history trimmed.
+Unary<ReadItemRequest, ReadItemResponse> claudeReadItem = Unary(path = "/desk.v1.Claude/ReadItem")
+
+/// Takes a Claude tab back to just before one of the owner's messages, as if
+/// it and all after it had never been sent. The conversation as it was stays
+/// among the project's earlier sessions; files stay as they are.
+Unary<RewindRequest, RewindResponse> claudeRewind = Unary(path = "/desk.v1.Claude/Rewind")
+
+Unary<PromptsRequest, PromptsResponse> claudePrompts = Unary(path = "/desk.v1.Claude/Prompts")
+
+Unary<ListSessionsRequest, ListSessionsResponse> claudeListSessions =
+  Unary(path = "/desk.v1.Claude/ListSessions")
+
+Unary<ReadImageRequest, ReadImageResponse> claudeReadImage =
+  Unary(path = "/desk.v1.Claude/ReadImage")
+
+Unary<ReadRunOutputRequest, ReadRunOutputResponse> claudeReadRunOutput =
+  Unary(path = "/desk.v1.Claude/ReadRunOutput")
+
+Unary<StopRunRequest, StopRunResponse> claudeStopRun = Unary(path = "/desk.v1.Claude/StopRun")
+
+Unary<SearchRequest, SearchResponse> claudeSearch = Unary(path = "/desk.v1.Claude/Search")
+
+/// `desk/v1/claude.proto` as protoc compiled it, for the JSON form.
+ProtoFile protoFile = ProtoFile(
+  content = """
+    ChRkZXNrL3YxL2NsYXVkZS5wcm90bxIHZGVzay52MRofZ29vZ2xlL3Byb3RvYnVmL3RpbWVzdGFtcC5wcm90byJMCgVJ
+    bWFnZRIdCgptZWRpYV90eXBlGAEgASgJUgltZWRpYVR5cGUSEgoEZGF0YRgCIAEoDFIEZGF0YRIQCgNrZXkYAyABKAlS
+    A2tleSJbCg1RdWV1ZWRNZXNzYWdlEg4KAmlkGAEgASgJUgJpZBISCgR0ZXh0GAIgASgJUgR0ZXh0EiYKBmltYWdlcxgD
+    IAMoCzIOLmRlc2sudjEuSW1hZ2VSBmltYWdlcyJDCgVEcmFmdBISCgR0ZXh0GAEgASgJUgR0ZXh0EiYKBmltYWdlcxgC
+    IAMoCzIOLmRlc2sudjEuSW1hZ2VSBmltYWdlcyJOCgxDb250ZXh0VXNhZ2USHwoLdXNlZF90b2tlbnMYASABKARSCnVz
+    ZWRUb2tlbnMSHQoKbWF4X3Rva2VucxgCIAEoBFIJbWF4VG9rZW5zImEKCU1jcFNlcnZlchISCgRuYW1lGAEgASgJUgRu
+    YW1lEioKBnN0YXR1cxgCIAEoDjISLmRlc2sudjEuTWNwU3RhdHVzUgZzdGF0dXMSFAoFZXJyb3IYAyABKAlSBWVycm9y
+    InIKCFRhc2tJdGVtEhgKB2NvbnRlbnQYASABKAlSB2NvbnRlbnQSKwoGc3RhdHVzGAIgASgOMhMuZGVzay52MS5UYXNr
+    U3RhdHVzUgZzdGF0dXMSHwoLYWN0aXZlX2Zvcm0YAyABKAlSCmFjdGl2ZUZvcm0isAEKBVJldHJ5EhgKB2F0dGVtcHQY
+    ASABKA1SB2F0dGVtcHQSIQoMbWF4X2F0dGVtcHRzGAIgASgNUgttYXhBdHRlbXB0cxIzCgduZXh0X2F0GAMgASgLMhou
+    Z29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcFIGbmV4dEF0EhQKBWVycm9yGAQgASgJUgVlcnJvchIfCgtodHRwX3N0YXR1
+    cxgFIAEoDVIKaHR0cFN0YXR1cyLsAwoITGl2ZW5lc3MSQgoPdHVybl9zdGFydGVkX2F0GAEgASgLMhouZ29vZ2xlLnBy
+    b3RvYnVmLlRpbWVzdGFtcFINdHVyblN0YXJ0ZWRBdBIkCgVwaGFzZRgCIAEoDjIOLmRlc2sudjEuUGhhc2VSBXBoYXNl
+    EkQKEHBoYXNlX3N0YXJ0ZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wUg5waGFzZVN0YXJ0ZWRB
+    dBISCgR0b29sGAQgASgJUgR0b29sEiEKDHRvb2xfc3VtbWFyeRgFIAEoCVILdG9vbFN1bW1hcnkSIwoNb3V0cHV0X3Rv
+    a2VucxgGIAEoBFIMb3V0cHV0VG9rZW5zEhgKB3Rob3VnaHQYByABKAlSB3Rob3VnaHQSKwoRcnVubmluZ19zdWJhZ2Vu
+    dHMYCCABKA1SEHJ1bm5pbmdTdWJhZ2VudHMSIwoNcnVubmluZ190b29scxgJIAEoDVIMcnVubmluZ1Rvb2xzEkIKD3Rv
+    b2xfc3RhcnRlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSDXRvb2xTdGFydGVkQXQSJAoFcmV0
+    cnkYCyABKAsyDi5kZXNrLnYxLlJldHJ5UgVyZXRyeSJWCg5CYWNrZ3JvdW5kVGFzaxIOCgJpZBgBIAEoCVICaWQSEgoE
+    a2luZBgCIAEoCVIEa2luZBIgCgtkZXNjcmlwdGlvbhgDIAEoCVILZGVzY3JpcHRpb24i1QQKA1J1bhIOCgJpZBgBIAEo
+    CVICaWQSHgoLdG9vbF91c2VfaWQYAiABKAlSCXRvb2xVc2VJZBIkCgRraW5kGAMgASgOMhAuZGVzay52MS5SdW5LaW5k
+    UgRraW5kEiAKC2Rlc2NyaXB0aW9uGAQgASgJUgtkZXNjcmlwdGlvbhIdCgphZ2VudF90eXBlGAUgASgJUglhZ2VudFR5
+    cGUSGAoHY29tbWFuZBgGIAEoCVIHY29tbWFuZBIeCgpiYWNrZ3JvdW5kGAcgASgIUgpiYWNrZ3JvdW5kEioKBnN0YXR1
+    cxgIIAEoDjISLmRlc2sudjEuUnVuU3RhdHVzUgZzdGF0dXMSOQoKc3RhcnRlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90
+    b2J1Zi5UaW1lc3RhbXBSCXN0YXJ0ZWRBdBI1CghlbmRlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3Rh
+    bXBSB2VuZGVkQXQSFgoGdG9rZW5zGAsgASgEUgZ0b2tlbnMSGwoJdG9vbF91c2VzGAwgASgNUgh0b29sVXNlcxIbCgls
+    YXN0X3Rvb2wYDSABKAlSCGxhc3RUb29sEiEKDGxhc3Rfc3VtbWFyeRgOIAEoCVILbGFzdFN1bW1hcnkSGAoHc3VtbWFy
+    eRgPIAEoCVIHc3VtbWFyeRIUCgVlcnJvchgQIAEoCVIFZXJyb3ISGwoJcGFyZW50X2lkGBEgASgJUghwYXJlbnRJZBId
+    CgpoYXNfb3V0cHV0GBIgASgIUgloYXNPdXRwdXQi5wUKDkNsYXVkZVRhYlN0YXRlEhUKBnRhYl9pZBgBIAEoCVIFdGFi
+    SWQSHQoKc2Vzc2lvbl9pZBgCIAEoCVIJc2Vzc2lvbklkEiYKBHR1cm4YAyABKA4yEi5kZXNrLnYxLlR1cm5TdGF0ZVIE
+    dHVybhIUCgVtb2RlbBgEIAEoCVIFbW9kZWwSFgoGZWZmb3J0GAUgASgJUgZlZmZvcnQSJwoPcGVybWlzc2lvbl9tb2Rl
+    GAYgASgJUg5wZXJtaXNzaW9uTW9kZRIvCgdjb250ZXh0GAcgASgLMhUuZGVzay52MS5Db250ZXh0VXNhZ2VSB2NvbnRl
+    eHQSMwoLbWNwX3NlcnZlcnMYCCADKAsyEi5kZXNrLnYxLk1jcFNlcnZlclIKbWNwU2VydmVycxInCgV0YXNrcxgJIAMo
+    CzIRLmRlc2sudjEuVGFza0l0ZW1SBXRhc2tzEiwKBXF1ZXVlGAogAygLMhYuZGVzay52MS5RdWV1ZWRNZXNzYWdlUgVx
+    dWV1ZRIkCgVkcmFmdBgLIAEoCzIOLmRlc2sudjEuRHJhZnRSBWRyYWZ0EhgKB2ZhaWx1cmUYDCABKAlSB2ZhaWx1cmUS
+    JQoOc2xhc2hfY29tbWFuZHMYDSADKAlSDXNsYXNoQ29tbWFuZHMSLQoIbGl2ZW5lc3MYDiABKAsyES5kZXNrLnYxLkxp
+    dmVuZXNzUghsaXZlbmVzcxI3CgpiYWNrZ3JvdW5kGA8gAygLMhcuZGVzay52MS5CYWNrZ3JvdW5kVGFza1IKYmFja2dy
+    b3VuZBIgCgRydW5zGBAgAygLMgwuZGVzay52MS5SdW5SBHJ1bnMSGgoIcHJvdmlkZXIYESABKAlSCHByb3ZpZGVyEhcK
+    B3NpZ25faW4YEiABKAlSBnNpZ25JbhIeCgpzdWdnZXN0aW9uGBMgASgJUgpzdWdnZXN0aW9uEh0KCndlZWtfc2hhcmUY
+    FCABKAFSCXdlZWtTaGFyZSKCAQoKQWdlbnRVc2FnZRIbCgl0b29sX3VzZXMYASABKA1SCHRvb2xVc2VzEhYKBnRva2Vu
+    cxgCIAEoBFIGdG9rZW5zEh8KC2R1cmF0aW9uX21zGAMgASgEUgpkdXJhdGlvbk1zEh4KCmJhY2tncm91bmQYBCABKAhS
+    CmJhY2tncm91bmQilwIKCFRvb2xDYWxsEh4KC3Rvb2xfdXNlX2lkGAEgASgJUgl0b29sVXNlSWQSEgoEbmFtZRgCIAEo
+    CVIEbmFtZRIYCgdzdW1tYXJ5GAMgASgJUgdzdW1tYXJ5Eh0KCmlucHV0X2pzb24YBCABKAlSCWlucHV0SnNvbhIWCgZy
+    ZXN1bHQYBSABKAlSBnJlc3VsdBIZCghpc19lcnJvchgGIAEoCFIHaXNFcnJvchISCgRkb25lGAcgASgIUgRkb25lEhIK
+    BGRpZmYYCCABKAlSBGRpZmYSKQoFYWdlbnQYCSABKAsyEy5kZXNrLnYxLkFnZW50VXNhZ2VSBWFnZW50EhgKB3RyaW1t
+    ZWQYCiABKAhSB3RyaW1tZWQivgEKEVBlcm1pc3Npb25SZXF1ZXN0Eh0KCnJlcXVlc3RfaWQYASABKAlSCXJlcXVlc3RJ
+    ZBIbCgl0b29sX25hbWUYAiABKAlSCHRvb2xOYW1lEh0KCmlucHV0X2pzb24YAyABKAlSCWlucHV0SnNvbhIYCgdzdW1t
+    YXJ5GAQgASgJUgdzdW1tYXJ5EhoKCGFuc3dlcmVkGAUgASgIUghhbnN3ZXJlZBIYCgdhbGxvd2VkGAYgASgIUgdhbGxv
+    d2VkIkgKDlF1ZXN0aW9uT3B0aW9uEhQKBWxhYmVsGAEgASgJUgVsYWJlbBIgCgtkZXNjcmlwdGlvbhgCIAEoCVILZGVz
+    Y3JpcHRpb24ilAEKCFF1ZXN0aW9uEhYKBmhlYWRlchgBIAEoCVIGaGVhZGVyEhoKCHF1ZXN0aW9uGAIgASgJUghxdWVz
+    dGlvbhIxCgdvcHRpb25zGAMgAygLMhcuZGVzay52MS5RdWVzdGlvbk9wdGlvblIHb3B0aW9ucxIhCgxtdWx0aV9zZWxl
+    Y3QYBCABKAhSC211bHRpU2VsZWN0IvoBCg9RdWVzdGlvblJlcXVlc3QSHQoKcmVxdWVzdF9pZBgBIAEoCVIJcmVxdWVz
+    dElkEi8KCXF1ZXN0aW9ucxgCIAMoCzIRLmRlc2sudjEuUXVlc3Rpb25SCXF1ZXN0aW9ucxIaCghhbnN3ZXJlZBgDIAEo
+    CFIIYW5zd2VyZWQSPwoHYW5zd2VycxgEIAMoCzIlLmRlc2sudjEuUXVlc3Rpb25SZXF1ZXN0LkFuc3dlcnNFbnRyeVIH
+    YW5zd2Vycxo6CgxBbnN3ZXJzRW50cnkSEAoDa2V5GAEgASgJUgNrZXkSFAoFdmFsdWUYAiABKAlSBXZhbHVlOgI4ASJ4
+    CgtQbGFuUmVxdWVzdBIdCgpyZXF1ZXN0X2lkGAEgASgJUglyZXF1ZXN0SWQSEgoEcGxhbhgCIAEoCVIEcGxhbhIaCghh
+    bnN3ZXJlZBgDIAEoCFIIYW5zd2VyZWQSGgoIYXBwcm92ZWQYBCABKAhSCGFwcHJvdmVkIjwKDENsYXVkZU5vdGljZRIY
+    CgdzdW1tYXJ5GAEgASgJUgdzdW1tYXJ5EhIKBHRleHQYAiABKAlSBHRleHQiwwUKBEl0ZW0SDgoCaWQYASABKAlSAmlk
+    EisKEnBhcmVudF90b29sX3VzZV9pZBgCIAEoCVIPcGFyZW50VG9vbFVzZUlkEioKAmF0GAMgASgLMhouZ29vZ2xlLnBy
+    b3RvYnVmLlRpbWVzdGFtcFICYXQSHQoJdXNlcl90ZXh0GAogASgJSABSCHVzZXJUZXh0EicKDmFzc2lzdGFudF90ZXh0
+    GAsgASgJSABSDWFzc2lzdGFudFRleHQSHAoIdGhpbmtpbmcYDCABKAlIAFIIdGhpbmtpbmcSMAoJdG9vbF9jYWxsGA0g
+    ASgLMhEuZGVzay52MS5Ub29sQ2FsbEgAUgh0b29sQ2FsbBI8CgpwZXJtaXNzaW9uGA4gASgLMhouZGVzay52MS5QZXJt
+    aXNzaW9uUmVxdWVzdEgAUgpwZXJtaXNzaW9uEjYKCHF1ZXN0aW9uGA8gASgLMhguZGVzay52MS5RdWVzdGlvblJlcXVl
+    c3RIAFIIcXVlc3Rpb24SKgoEcGxhbhgQIAEoCzIULmRlc2sudjEuUGxhblJlcXVlc3RIAFIEcGxhbhIgCgpjb21wYWN0
+    aW9uGBEgASgJSABSCmNvbXBhY3Rpb24SGAoGbm90aWNlGBIgASgJSABSBm5vdGljZRIiCgtpbnRlcnJ1cHRlZBgTIAEo
+    CUgAUgtpbnRlcnJ1cHRlZBI8Cg1jbGF1ZGVfbm90aWNlGBYgASgLMhUuZGVzay52MS5DbGF1ZGVOb3RpY2VIAFIMY2xh
+    dWRlTm90aWNlEh0KCXdvcmtlZF9tcxgXIAEoBEgAUgh3b3JrZWRNcxIoChB1c2VyX2ltYWdlX2NvdW50GBQgASgNUg51
+    c2VySW1hZ2VDb3VudBImCg91c2VyX2ltYWdlX2tleXMYFSADKAlSDXVzZXJJbWFnZUtleXNCCQoHY29udGVudCKPAQoL
+    U2VuZFJlcXVlc3QSFQoGdGFiX2lkGAEgASgJUgV0YWJJZBISCgR0ZXh0GAIgASgJUgR0ZXh0EiYKBmltYWdlcxgDIAMo
+    CzIOLmRlc2sudjEuSW1hZ2VSBmltYWdlcxItCghwcmlvcml0eRgEIAEoDjIRLmRlc2sudjEuUHJpb3JpdHlSCHByaW9y
+    aXR5IisKDFNlbmRSZXNwb25zZRIbCglxdWV1ZWRfaWQYASABKAlSCHF1ZXVlZElkIlsKEUVkaXRRdWV1ZWRSZXF1ZXN0
+    EhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSGwoJcXVldWVkX2lkGAIgASgJUghxdWV1ZWRJZBISCgR0ZXh0GAMgASgJUgR0
+    ZXh0IhQKEkVkaXRRdWV1ZWRSZXNwb25zZSJMChRSZW9yZGVyUXVldWVkUmVxdWVzdBIVCgZ0YWJfaWQYASABKAlSBXRh
+    YklkEh0KCnF1ZXVlZF9pZHMYAiADKAlSCXF1ZXVlZElkcyIXChVSZW9yZGVyUXVldWVkUmVzcG9uc2UiRwoRRHJvcFF1
+    ZXVlZFJlcXVlc3QSFQoGdGFiX2lkGAEgASgJUgV0YWJJZBIbCglxdWV1ZWRfaWQYAiABKAlSCHF1ZXVlZElkIhQKEkRy
+    b3BRdWV1ZWRSZXNwb25zZSIpChBJbnRlcnJ1cHRSZXF1ZXN0EhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQiEwoRSW50ZXJy
+    dXB0UmVzcG9uc2UiBwoFQWxsb3ciIAoERGVueRIYCgdtZXNzYWdlGAEgASgJUgdtZXNzYWdlIn4KB0Fuc3dlcnMSNwoH
+    YW5zd2VycxgBIAMoCzIdLmRlc2sudjEuQW5zd2Vycy5BbnN3ZXJzRW50cnlSB2Fuc3dlcnMaOgoMQW5zd2Vyc0VudHJ5
+    EhAKA2tleRgBIAEoCVIDa2V5EhQKBXZhbHVlGAIgASgJUgV2YWx1ZToCOAEiygEKDUFuc3dlclJlcXVlc3QSFQoGdGFi
+    X2lkGAEgASgJUgV0YWJJZBIdCgpyZXF1ZXN0X2lkGAIgASgJUglyZXF1ZXN0SWQSJgoFYWxsb3cYAyABKAsyDi5kZXNr
+    LnYxLkFsbG93SABSBWFsbG93EiMKBGRlbnkYBCABKAsyDS5kZXNrLnYxLkRlbnlIAFIEZGVueRIsCgdhbnN3ZXJzGAUg
+    ASgLMhAuZGVzay52MS5BbnN3ZXJzSABSB2Fuc3dlcnNCCAoGYW5zd2VyIhAKDkFuc3dlclJlc3BvbnNlIkUKGFNldFBl
+    cm1pc3Npb25Nb2RlUmVxdWVzdBIVCgZ0YWJfaWQYASABKAlSBXRhYklkEhIKBG1vZGUYAiABKAlSBG1vZGUiGwoZU2V0
+    UGVybWlzc2lvbk1vZGVSZXNwb25zZSI+Cg9TZXRNb2RlbFJlcXVlc3QSFQoGdGFiX2lkGAEgASgJUgV0YWJJZBIUCgVt
+    b2RlbBgCIAEoCVIFbW9kZWwiEgoQU2V0TW9kZWxSZXNwb25zZSJBChBTZXRFZmZvcnRSZXF1ZXN0EhUKBnRhYl9pZBgB
+    IAEoCVIFdGFiSWQSFgoGZWZmb3J0GAIgASgJUgZlZmZvcnQiEwoRU2V0RWZmb3J0UmVzcG9uc2UiKgoRTGlzdE1vZGVs
+    c1JlcXVlc3QSFQoGdGFiX2lkGAEgASgJUgV0YWJJZCJaCgVNb2RlbBIUCgV2YWx1ZRgBIAEoCVIFdmFsdWUSIQoMZGlz
+    cGxheV9uYW1lGAIgASgJUgtkaXNwbGF5TmFtZRIYCgdlZmZvcnRzGAMgAygJUgdlZmZvcnRzIjwKEkxpc3RNb2RlbHNS
+    ZXNwb25zZRImCgZtb2RlbHMYASADKAsyDi5kZXNrLnYxLk1vZGVsUgZtb2RlbHMiQAoTUmVjb25uZWN0TWNwUmVxdWVz
+    dBIVCgZ0YWJfaWQYASABKAlSBXRhYklkEhIKBG5hbWUYAiABKAlSBG5hbWUiFgoUUmVjb25uZWN0TWNwUmVzcG9uc2Ui
+    VwoQVG9nZ2xlTWNwUmVxdWVzdBIVCgZ0YWJfaWQYASABKAlSBXRhYklkEhIKBG5hbWUYAiABKAlSBG5hbWUSGAoHZW5h
+    YmxlZBgDIAEoCFIHZW5hYmxlZCITChFUb2dnbGVNY3BSZXNwb25zZSJPChBTYXZlRHJhZnRSZXF1ZXN0EhUKBnRhYl9p
+    ZBgBIAEoCVIFdGFiSWQSJAoFZHJhZnQYAiABKAsyDi5kZXNrLnYxLkRyYWZ0UgVkcmFmdCI5ChFTYXZlRHJhZnRSZXNw
+    b25zZRIkCgVkcmFmdBgBIAEoCzIOLmRlc2sudjEuRHJhZnRSBWRyYWZ0IiYKEFNhdmVQYXN0ZVJlcXVlc3QSEgoEdGV4
+    dBgBIAEoCVIEdGV4dCInChFTYXZlUGFzdGVSZXNwb25zZRISCgRwYXRoGAEgASgJUgRwYXRoImsKDkhpc3RvcnlSZXF1
+    ZXN0EhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSFAoFcGFnZWQYAiABKAhSBXBhZ2VkEhYKBmJlZm9yZRgDIAEoCVIGYmVm
+    b3JlEhQKBWJyaWVmGAQgASgIUgVicmllZiKbAQoPSGlzdG9yeVJlc3BvbnNlEiMKBWl0ZW1zGAEgAygLMg0uZGVzay52
+    MS5JdGVtUgVpdGVtcxItCgVzdGF0ZRgCIAEoCzIXLmRlc2sudjEuQ2xhdWRlVGFiU3RhdGVSBXN0YXRlEhoKCHNlcXVl
+    bmNlGAMgASgEUghzZXF1ZW5jZRIYCgdlYXJsaWVyGAQgASgIUgdlYXJsaWVyIj8KDVJld2luZFJlcXVlc3QSFQoGdGFi
+    X2lkGAEgASgJUgV0YWJJZBIXCgdpdGVtX2lkGAIgASgJUgZpdGVtSWQiEAoOUmV3aW5kUmVzcG9uc2UiQQoPUmVhZEl0
+    ZW1SZXF1ZXN0EhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSFwoHaXRlbV9pZBgCIAEoCVIGaXRlbUlkIjUKEFJlYWRJdGVt
+    UmVzcG9uc2USIQoEaXRlbRgBIAEoCzINLmRlc2sudjEuSXRlbVIEaXRlbSIkChBSZWFkSW1hZ2VSZXF1ZXN0EhAKA2tl
+    eRgBIAEoCVIDa2V5IjkKEVJlYWRJbWFnZVJlc3BvbnNlEiQKBWltYWdlGAEgASgLMg4uZGVzay52MS5JbWFnZVIFaW1h
+    Z2UiJwoOUHJvbXB0c1JlcXVlc3QSFQoGdGFiX2lkGAEgASgJUgV0YWJJZCIrCg9Qcm9tcHRzUmVzcG9uc2USGAoHcHJv
+    bXB0cxgBIAMoCVIHcHJvbXB0cyI0ChNMaXN0U2Vzc2lvbnNSZXF1ZXN0Eh0KCnByb2plY3RfaWQYASABKAlSCXByb2pl
+    Y3RJZCKGAQoOU2Vzc2lvblN1bW1hcnkSHQoKc2Vzc2lvbl9pZBgBIAEoCVIJc2Vzc2lvbklkEhQKBXRpdGxlGAIgASgJ
+    UgV0aXRsZRI/Cg1sYXN0X21vZGlmaWVkGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcFIMbGFzdE1vZGlm
+    aWVkIksKFExpc3RTZXNzaW9uc1Jlc3BvbnNlEjMKCHNlc3Npb25zGAEgAygLMhcuZGVzay52MS5TZXNzaW9uU3VtbWFy
+    eVIIc2Vzc2lvbnMiRAoUUmVhZFJ1bk91dHB1dFJlcXVlc3QSFQoGdGFiX2lkGAEgASgJUgV0YWJJZBIVCgZydW5faWQY
+    AiABKAlSBXJ1bklkIkkKFVJlYWRSdW5PdXRwdXRSZXNwb25zZRISCgR0ZXh0GAEgASgJUgR0ZXh0EhwKCXRydW5jYXRl
+    ZBgCIAEoCFIJdHJ1bmNhdGVkIj4KDlN0b3BSdW5SZXF1ZXN0EhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSFQoGcnVuX2lk
+    GAIgASgJUgVydW5JZCIRCg9TdG9wUnVuUmVzcG9uc2UiJQoNU2VhcmNoUmVxdWVzdBIUCgVxdWVyeRgBIAEoCVIFcXVl
+    cnkilwEKCVNlYXJjaEhpdBIVCgZ0YWJfaWQYASABKAlSBXRhYklkEhcKB2l0ZW1faWQYAiABKAlSBml0ZW1JZBIYCgdz
+    bmlwcGV0GAMgASgJUgdzbmlwcGV0EioKAmF0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcFICYXQSFAoF
+    b3duZXIYBSABKAhSBW93bmVyIjgKDlNlYXJjaFJlc3BvbnNlEiYKBGhpdHMYASADKAsyEi5kZXNrLnYxLlNlYXJjaEhp
+    dFIEaGl0cypJCghQcmlvcml0eRIYChRQUklPUklUWV9VTlNQRUNJRklFRBAAEhEKDVBSSU9SSVRZX05FWFQQARIQCgxQ
+    UklPUklUWV9OT1cQAiqkAQoJVHVyblN0YXRlEhoKFlRVUk5fU1RBVEVfVU5TUEVDSUZJRUQQABITCg9UVVJOX1NUQVRF
+    X0lETEUQARIWChJUVVJOX1NUQVRFX1dPUktJTkcQAhIeChpUVVJOX1NUQVRFX1dBSVRJTkdfRk9SX1lPVRADEhUKEVRV
+    Uk5fU1RBVEVfRkFJTEVEEAQSFwoTVFVSTl9TVEFURV9TVEFSVElORxAFKqcBCglNY3BTdGF0dXMSGgoWTUNQX1NUQVRV
+    U19VTlNQRUNJRklFRBAAEhgKFE1DUF9TVEFUVVNfQ09OTkVDVEVEEAESFQoRTUNQX1NUQVRVU19GQUlMRUQQAhIcChhN
+    Q1BfU1RBVFVTX05FRURTX1NJR05fSU4QAxIXChNNQ1BfU1RBVFVTX0RJU0FCTEVEEAQSFgoSTUNQX1NUQVRVU19QRU5E
+    SU5HEAUqegoKVGFza1N0YXR1cxIbChdUQVNLX1NUQVRVU19VTlNQRUNJRklFRBAAEhcKE1RBU0tfU1RBVFVTX1BFTkRJ
+    TkcQARIbChdUQVNLX1NUQVRVU19JTl9QUk9HUkVTUxACEhkKFVRBU0tfU1RBVFVTX0NPTVBMRVRFRBADKqwBCgVQaGFz
+    ZRIVChFQSEFTRV9VTlNQRUNJRklFRBAAEhIKDlBIQVNFX1NUQVJUSU5HEAESEgoOUEhBU0VfVEhJTktJTkcQAhIUChBQ
+    SEFTRV9SRVNQT05ESU5HEAMSDgoKUEhBU0VfVE9PTBAEEhQKEFBIQVNFX0NPTVBBQ1RJTkcQBRIUChBQSEFTRV9SRVFV
+    RVNUSU5HEAYSEgoOUEhBU0VfUkVUUllJTkcQByqMAQoHUnVuS2luZBIYChRSVU5fS0lORF9VTlNQRUNJRklFRBAAEhIK
+    DlJVTl9LSU5EX0FHRU5UEAESEgoOUlVOX0tJTkRfU0hFTEwQAhIUChBSVU5fS0lORF9NT05JVE9SEAMSFQoRUlVOX0tJ
+    TkRfV09SS0ZMT1cQBBISCg5SVU5fS0lORF9PVEhFUhAFKogBCglSdW5TdGF0dXMSGgoWUlVOX1NUQVRVU19VTlNQRUNJ
+    RklFRBAAEhYKElJVTl9TVEFUVVNfUlVOTklORxABEhgKFFJVTl9TVEFUVVNfQ09NUExFVEVEEAISFQoRUlVOX1NUQVRV
+    U19GQUlMRUQQAxIWChJSVU5fU1RBVFVTX1NUT1BQRUQQBGIGcHJvdG8z
+    """,
+  imports = [Timestamp.protoFile]
+)

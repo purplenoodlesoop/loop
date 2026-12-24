@@ -1,0 +1,16 @@
+/// What the host says of a project, in a file beside its clone.
+
+import Core.Ticket (Project)
+import Std.File
+
+effect Host {
+  /// The machine that the project runs on: `<project>.machine`.
+  Option<String> machineOf(Project project)
+}
+
+/// `projects` is the folder of the clones.
+a run[Go, r](String projects, a fn[Host, r]() action) {
+  match action() {
+    Host.machineOf(Project(name)) -> try(() -> File.read("${projects}/${name}.machine")).toOption()
+  }
+}

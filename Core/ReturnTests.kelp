@@ -1,0 +1,64 @@
+import Core.Event (Deed, Page)
+import Core.Return (Wait)
+import Core.Samples
+import Core.Ticket (TicketId)
+import Std.Time
+
+aCommentOfAHumanInYouIsAnAnswer[Test]() {
+  asked = ("loop", Samples.moved(Ticket.check, Ticket.you))
+  said = (String who) -> (who, Commented(text = "Yes."))
+  isAnswered = (Array<(String, Deed)> deeds) ->
+    Return.isAnswered(Samples.page(Samples.waiting(1, Ticket.you), deeds))
+  Test.assertEqual([False, True, False, False], [
+    isAnswered([asked]),
+    isAnswered([asked, said("ada")]),
+    isAnswered([asked, said("loop"), said("helper")]),
+    // An older one was an answer to something else.
+    isAnswered([said("ada"), asked])
+  ])
+}
+
+aTicketGoesBackToWhereItCameFrom[Test]() {
+  from = (Array<(String, Deed)> deeds) ->
+    Return.column(Samples.page(Samples.waiting(1, Ticket.you), deeds))
+  Test.assertEqual(
+    Ticket.check,
+    from([
+      ("loop", Samples.moved(Ticket.todo, Ticket.you)),
+      ("ada", Samples.moved(Ticket.you, Ticket.check)),
+      ("loop", Samples.moved(Ticket.check, Ticket.you))
+    ])
+  )
+  Test.assertEqual(Ticket.todo, from([("ada", Created)]))
+  // It came from a column that is no more.
+  Test.assertEqual(Ticket.todo, from([("ada", Moved(from = None, to = Some(Ticket.you)))]))
+}
+
+theBodySaysWhatATicketWaitsFor[Test]() {
+  evening = Time.fromUnix(1798137000)
+  Test.assertEqual(
+    [OnTickets([TicketId(12), TicketId(34)]), Until(evening)],
+    Return.waits("Do it.\n  Waits on: #12, #34\nWaits until: 2026-12-24T18:30Z\nIt waits.")
+  )
+  Test.assertEqual([Until(evening)], Return.waits("Waits until: 2026-12-24T20:30:00+02:00."))
+  Test.assertEqual([], Return.waits("Waits on: the weather\nWaits until: tomorrow\nWaits on:"))
+}
+
+aWaitIsOverWhenAllHasCome[Test]() {
+  isOver = (Array<Wait> waits) ->
+    Return.isOver(waits, Samples.after(10), (ticket) -> ticket == TicketId(12))
+  Test.assertEqual(
+    [True, False, True, False, False, False],
+    Functor.map(
+      [
+        [OnTickets([TicketId(12)])],
+        [OnTickets([TicketId(12), TicketId(34)])],
+        [Until(Samples.after(10))],
+        [Until(Samples.after(11))],
+        [OnTickets([TicketId(12)]), Until(Samples.after(11))],
+        []
+      ],
+      isOver
+    )
+  )
+}

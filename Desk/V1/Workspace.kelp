@@ -1,0 +1,369 @@
+/// The messages and methods of `desk/v1/workspace.proto`, written by protoc-gen-kelp. Do not edit.
+
+import Lib.Protobuf (Described, ProtoFile, Schema)
+import Lib.Rpc (Unary)
+import Std.Map (Map)
+import Desk.V1.Layout
+import Google.Protobuf.Timestamp
+
+type Attention =
+  | AttentionUnspecified
+  | AttentionNone
+  | AttentionNeedsYou
+  | AttentionUnseen
+  | UnknownAttention(Int32)
+
+type Activity =
+  | ActivityUnspecified
+  | ActivityIdle
+  | ActivityWorking
+  | ActivityWaiting
+  | UnknownActivity(Int32)
+
+/// Whether a project's tabs are listed under it in the sidebar. Auto lists
+/// them while one of its tabs is on screen and folds them otherwise.
+type Folding =
+  | FoldingUnspecified
+  | FoldingAuto
+  | FoldingOpen
+  | FoldingClosed
+  | UnknownFolding(Int32)
+
+type TabKind =
+  | TabKindUnspecified
+  | TabKindClaude
+  | TabKindShell
+  | TabKindAgent
+  | UnknownTabKind(Int32)
+
+type Tab(
+  String id as "1",
+  String projectId as "2",
+  String name as "3",
+  TabKind kind as "4",
+  Attention attention as "5",
+  Option<Timestamp.Timestamp> attentionSince as "6",
+  String sessionId as "7",
+  Activity activity as "8",
+  /// For an agent tab: which configured ACP agent it runs, and its name.
+  String agentId as "9",
+  String agentName as "10",
+  /// What the program that opened the tab labelled it with; desk reads
+  /// source, ticket, role, link and hidden (see the spec's Labeled sessions).
+  Map<String, String> labels as "11",
+  /// For an agent tab: deskd keeps its conversation, so reading it (Claude's
+  /// History) starts no agent.
+  Bool kept as "12"
+)
+
+instance Described<Tab> {
+  schema() { Schema(name = "desk.v1.Tab", file = protoFile) }
+}
+
+/// A folder and its tabs. focused_tab is the tab last focused in it, where a
+/// jump to the project lands; which tabs are on screen is the window's.
+type Project(
+  String id as "1",
+  String folder as "2",
+  String name as "3",
+  Array<Tab> tabs as "4",
+  String focusedTab as "6",
+  Attention attention as "8",
+  UInt32 working as "9",
+  UInt32 waiting as "10",
+  Folding folding as "11"
+)
+
+instance Described<Project> {
+  schema() { Schema(name = "desk.v1.Project", file = protoFile) }
+}
+
+/// The screen: one split of tabs from any project, the focused tab, and the
+/// tab zoomed over the rest, if any. A leaf "@machine/project/tab" is a tab of
+/// another machine, kept here so one split holds tabs of several machines;
+/// Tabs.Focus, SplitInto, Unsplit, Hide and Zoom take such a name too.
+type WindowLayout(
+  Option<Layout.Split> root as "1",
+  String focusedTab as "4",
+  String zoomedTab as "5"
+)
+
+instance Described<WindowLayout> {
+  schema() { Schema(name = "desk.v1.WindowLayout", file = protoFile) }
+}
+
+/// The sidebar's width in logical pixels, 0 until the owner drags it,
+/// whether it is unpinned: hidden, sliding in over the cards when the pointer
+/// reaches the window's left edge, and the machines whose projects it folds.
+type Sidebar(Float width as "1", Bool collapsed as "2", Array<String> foldedMachines as "3")
+
+instance Described<Sidebar> {
+  schema() { Schema(name = "desk.v1.Sidebar", file = protoFile) }
+}
+
+/// An ACP coding agent desk knows how to run. It is available when its
+/// command resolves on deskd's PATH; sign_in is the agent's own sign-in
+/// command, run in a shell tab.
+type Agent(String id as "1", String name as "2", Bool available as "3", String signIn as "4")
+
+instance Described<Agent> {
+  schema() { Schema(name = "desk.v1.Agent", file = protoFile) }
+}
+
+type WorkspaceSnapshot(
+  Array<Project> projects as "1",
+  Option<WindowLayout> window as "2",
+  Option<Sidebar> sidebar as "3",
+  Array<Agent> agents as "4"
+)
+
+instance Described<WorkspaceSnapshot> {
+  schema() { Schema(name = "desk.v1.WorkspaceSnapshot", file = protoFile) }
+}
+
+type GetRequest
+
+instance Described<GetRequest> {
+  schema() { Schema(name = "desk.v1.GetRequest", file = protoFile) }
+}
+
+type GetResponse(Option<WorkspaceSnapshot> workspace as "1", UInt64 sequence as "2")
+
+instance Described<GetResponse> {
+  schema() { Schema(name = "desk.v1.GetResponse", file = protoFile) }
+}
+
+type AddProjectRequest(String folder as "1")
+
+instance Described<AddProjectRequest> {
+  schema() { Schema(name = "desk.v1.AddProjectRequest", file = protoFile) }
+}
+
+type AddProjectResponse(String projectId as "1")
+
+instance Described<AddProjectResponse> {
+  schema() { Schema(name = "desk.v1.AddProjectResponse", file = protoFile) }
+}
+
+type RenameProjectRequest(String projectId as "1", String name as "2")
+
+instance Described<RenameProjectRequest> {
+  schema() { Schema(name = "desk.v1.RenameProjectRequest", file = protoFile) }
+}
+
+type RenameProjectResponse
+
+instance Described<RenameProjectResponse> {
+  schema() { Schema(name = "desk.v1.RenameProjectResponse", file = protoFile) }
+}
+
+type ReorderProjectsRequest(Array<String> projectIds as "1")
+
+instance Described<ReorderProjectsRequest> {
+  schema() { Schema(name = "desk.v1.ReorderProjectsRequest", file = protoFile) }
+}
+
+type ReorderProjectsResponse
+
+instance Described<ReorderProjectsResponse> {
+  schema() { Schema(name = "desk.v1.ReorderProjectsResponse", file = protoFile) }
+}
+
+type RemoveProjectRequest(String projectId as "1")
+
+instance Described<RemoveProjectRequest> {
+  schema() { Schema(name = "desk.v1.RemoveProjectRequest", file = protoFile) }
+}
+
+type RemoveProjectResponse
+
+instance Described<RemoveProjectResponse> {
+  schema() { Schema(name = "desk.v1.RemoveProjectResponse", file = protoFile) }
+}
+
+type ShowProjectRequest(String projectId as "1")
+
+instance Described<ShowProjectRequest> {
+  schema() { Schema(name = "desk.v1.ShowProjectRequest", file = protoFile) }
+}
+
+type ShowProjectResponse
+
+instance Described<ShowProjectResponse> {
+  schema() { Schema(name = "desk.v1.ShowProjectResponse", file = protoFile) }
+}
+
+type HideProjectRequest(String projectId as "1")
+
+instance Described<HideProjectRequest> {
+  schema() { Schema(name = "desk.v1.HideProjectRequest", file = protoFile) }
+}
+
+type HideProjectResponse
+
+instance Described<HideProjectResponse> {
+  schema() { Schema(name = "desk.v1.HideProjectResponse", file = protoFile) }
+}
+
+type ResizeRequest(String branchId as "1", Float ratio as "2")
+
+instance Described<ResizeRequest> {
+  schema() { Schema(name = "desk.v1.ResizeRequest", file = protoFile) }
+}
+
+type ResizeResponse
+
+instance Described<ResizeResponse> {
+  schema() { Schema(name = "desk.v1.ResizeResponse", file = protoFile) }
+}
+
+type ShowNextNeedingYouRequest
+
+instance Described<ShowNextNeedingYouRequest> {
+  schema() { Schema(name = "desk.v1.ShowNextNeedingYouRequest", file = protoFile) }
+}
+
+type ShowNextNeedingYouResponse(String tabId as "1")
+
+instance Described<ShowNextNeedingYouResponse> {
+  schema() { Schema(name = "desk.v1.ShowNextNeedingYouResponse", file = protoFile) }
+}
+
+type ReportViewRequest(Bool windowFocused as "1", Array<String> shownTabIds as "2")
+
+instance Described<ReportViewRequest> {
+  schema() { Schema(name = "desk.v1.ReportViewRequest", file = protoFile) }
+}
+
+type ReportViewResponse
+
+instance Described<ReportViewResponse> {
+  schema() { Schema(name = "desk.v1.ReportViewResponse", file = protoFile) }
+}
+
+type MarkSeenRequest(Array<String> tabIds as "1")
+
+instance Described<MarkSeenRequest> {
+  schema() { Schema(name = "desk.v1.MarkSeenRequest", file = protoFile) }
+}
+
+type MarkSeenResponse
+
+instance Described<MarkSeenResponse> {
+  schema() { Schema(name = "desk.v1.MarkSeenResponse", file = protoFile) }
+}
+
+type SetSidebarRequest(Option<Sidebar> sidebar as "1")
+
+instance Described<SetSidebarRequest> {
+  schema() { Schema(name = "desk.v1.SetSidebarRequest", file = protoFile) }
+}
+
+type SetSidebarResponse
+
+instance Described<SetSidebarResponse> {
+  schema() { Schema(name = "desk.v1.SetSidebarResponse", file = protoFile) }
+}
+
+type FoldProjectRequest(String projectId as "1", Folding folding as "2")
+
+instance Described<FoldProjectRequest> {
+  schema() { Schema(name = "desk.v1.FoldProjectRequest", file = protoFile) }
+}
+
+type FoldProjectResponse
+
+instance Described<FoldProjectResponse> {
+  schema() { Schema(name = "desk.v1.FoldProjectResponse", file = protoFile) }
+}
+
+Unary<GetRequest, GetResponse> workspaceGet = Unary(path = "/desk.v1.Workspace/Get")
+
+Unary<AddProjectRequest, AddProjectResponse> workspaceAddProject =
+  Unary(path = "/desk.v1.Workspace/AddProject")
+
+Unary<RenameProjectRequest, RenameProjectResponse> workspaceRenameProject =
+  Unary(path = "/desk.v1.Workspace/RenameProject")
+
+Unary<ReorderProjectsRequest, ReorderProjectsResponse> workspaceReorderProjects =
+  Unary(path = "/desk.v1.Workspace/ReorderProjects")
+
+Unary<RemoveProjectRequest, RemoveProjectResponse> workspaceRemoveProject =
+  Unary(path = "/desk.v1.Workspace/RemoveProject")
+
+Unary<ShowProjectRequest, ShowProjectResponse> workspaceShowProject =
+  Unary(path = "/desk.v1.Workspace/ShowProject")
+
+/// Takes every tab of the project off the screen; their sessions go on.
+Unary<HideProjectRequest, HideProjectResponse> workspaceHideProject =
+  Unary(path = "/desk.v1.Workspace/HideProject")
+
+Unary<ResizeRequest, ResizeResponse> workspaceResize = Unary(path = "/desk.v1.Workspace/Resize")
+
+Unary<ShowNextNeedingYouRequest, ShowNextNeedingYouResponse> workspaceShowNextNeedingYou =
+  Unary(path = "/desk.v1.Workspace/ShowNextNeedingYou")
+
+Unary<ReportViewRequest, ReportViewResponse> workspaceReportView =
+  Unary(path = "/desk.v1.Workspace/ReportView")
+
+/// The owner read these tabs somewhere without a window (the phone): their
+/// finished turns are seen. The window's own view is left as it is.
+Unary<MarkSeenRequest, MarkSeenResponse> workspaceMarkSeen =
+  Unary(path = "/desk.v1.Workspace/MarkSeen")
+
+Unary<SetSidebarRequest, SetSidebarResponse> workspaceSetSidebar =
+  Unary(path = "/desk.v1.Workspace/SetSidebar")
+
+Unary<FoldProjectRequest, FoldProjectResponse> workspaceFoldProject =
+  Unary(path = "/desk.v1.Workspace/FoldProject")
+
+/// `desk/v1/workspace.proto` as protoc compiled it, for the JSON form.
+ProtoFile protoFile = ProtoFile(
+  content = """
+    ChdkZXNrL3YxL3dvcmtzcGFjZS5wcm90bxIHZGVzay52MRoUZGVzay92MS9sYXlvdXQucHJvdG8aH2dvb2dsZS9wcm90
+    b2J1Zi90aW1lc3RhbXAucHJvdG8i7gMKA1RhYhIOCgJpZBgBIAEoCVICaWQSHQoKcHJvamVjdF9pZBgCIAEoCVIJcHJv
+    amVjdElkEhIKBG5hbWUYAyABKAlSBG5hbWUSJAoEa2luZBgEIAEoDjIQLmRlc2sudjEuVGFiS2luZFIEa2luZBIwCglh
+    dHRlbnRpb24YBSABKA4yEi5kZXNrLnYxLkF0dGVudGlvblIJYXR0ZW50aW9uEkMKD2F0dGVudGlvbl9zaW5jZRgGIAEo
+    CzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSDmF0dGVudGlvblNpbmNlEh0KCnNlc3Npb25faWQYByABKAlSCXNl
+    c3Npb25JZBItCghhY3Rpdml0eRgIIAEoDjIRLmRlc2sudjEuQWN0aXZpdHlSCGFjdGl2aXR5EhkKCGFnZW50X2lkGAkg
+    ASgJUgdhZ2VudElkEh0KCmFnZW50X25hbWUYCiABKAlSCWFnZW50TmFtZRIwCgZsYWJlbHMYCyADKAsyGC5kZXNrLnYx
+    LlRhYi5MYWJlbHNFbnRyeVIGbGFiZWxzEhIKBGtlcHQYDCABKAhSBGtlcHQaOQoLTGFiZWxzRW50cnkSEAoDa2V5GAEg
+    ASgJUgNrZXkSFAoFdmFsdWUYAiABKAlSBXZhbHVlOgI4ASKaAgoHUHJvamVjdBIOCgJpZBgBIAEoCVICaWQSFgoGZm9s
+    ZGVyGAIgASgJUgZmb2xkZXISEgoEbmFtZRgDIAEoCVIEbmFtZRIgCgR0YWJzGAQgAygLMgwuZGVzay52MS5UYWJSBHRh
+    YnMSHwoLZm9jdXNlZF90YWIYBiABKAlSCmZvY3VzZWRUYWISMAoJYXR0ZW50aW9uGAggASgOMhIuZGVzay52MS5BdHRl
+    bnRpb25SCWF0dGVudGlvbhIYCgd3b3JraW5nGAkgASgNUgd3b3JraW5nEhgKB3dhaXRpbmcYCiABKA1SB3dhaXRpbmcS
+    KgoHZm9sZGluZxgLIAEoDjIQLmRlc2sudjEuRm9sZGluZ1IHZm9sZGluZyJyCgxXaW5kb3dMYXlvdXQSIgoEcm9vdBgB
+    IAEoCzIOLmRlc2sudjEuU3BsaXRSBHJvb3QSHwoLZm9jdXNlZF90YWIYBCABKAlSCmZvY3VzZWRUYWISHQoKem9vbWVk
+    X3RhYhgFIAEoCVIJem9vbWVkVGFiImYKB1NpZGViYXISFAoFd2lkdGgYASABKAFSBXdpZHRoEhwKCWNvbGxhcHNlZBgC
+    IAEoCFIJY29sbGFwc2VkEicKD2ZvbGRlZF9tYWNoaW5lcxgDIAMoCVIOZm9sZGVkTWFjaGluZXMiYgoFQWdlbnQSDgoC
+    aWQYASABKAlSAmlkEhIKBG5hbWUYAiABKAlSBG5hbWUSHAoJYXZhaWxhYmxlGAMgASgIUglhdmFpbGFibGUSFwoHc2ln
+    bl9pbhgEIAEoCVIGc2lnbkluIsQBChFXb3Jrc3BhY2VTbmFwc2hvdBIsCghwcm9qZWN0cxgBIAMoCzIQLmRlc2sudjEu
+    UHJvamVjdFIIcHJvamVjdHMSLQoGd2luZG93GAIgASgLMhUuZGVzay52MS5XaW5kb3dMYXlvdXRSBndpbmRvdxIqCgdz
+    aWRlYmFyGAMgASgLMhAuZGVzay52MS5TaWRlYmFyUgdzaWRlYmFyEiYKBmFnZW50cxgEIAMoCzIOLmRlc2sudjEuQWdl
+    bnRSBmFnZW50cyIMCgpHZXRSZXF1ZXN0ImMKC0dldFJlc3BvbnNlEjgKCXdvcmtzcGFjZRgBIAEoCzIaLmRlc2sudjEu
+    V29ya3NwYWNlU25hcHNob3RSCXdvcmtzcGFjZRIaCghzZXF1ZW5jZRgCIAEoBFIIc2VxdWVuY2UiKwoRQWRkUHJvamVj
+    dFJlcXVlc3QSFgoGZm9sZGVyGAEgASgJUgZmb2xkZXIiMwoSQWRkUHJvamVjdFJlc3BvbnNlEh0KCnByb2plY3RfaWQY
+    ASABKAlSCXByb2plY3RJZCJJChRSZW5hbWVQcm9qZWN0UmVxdWVzdBIdCgpwcm9qZWN0X2lkGAEgASgJUglwcm9qZWN0
+    SWQSEgoEbmFtZRgCIAEoCVIEbmFtZSIXChVSZW5hbWVQcm9qZWN0UmVzcG9uc2UiOQoWUmVvcmRlclByb2plY3RzUmVx
+    dWVzdBIfCgtwcm9qZWN0X2lkcxgBIAMoCVIKcHJvamVjdElkcyIZChdSZW9yZGVyUHJvamVjdHNSZXNwb25zZSI1ChRS
+    ZW1vdmVQcm9qZWN0UmVxdWVzdBIdCgpwcm9qZWN0X2lkGAEgASgJUglwcm9qZWN0SWQiFwoVUmVtb3ZlUHJvamVjdFJl
+    c3BvbnNlIjMKElNob3dQcm9qZWN0UmVxdWVzdBIdCgpwcm9qZWN0X2lkGAEgASgJUglwcm9qZWN0SWQiFQoTU2hvd1By
+    b2plY3RSZXNwb25zZSIzChJIaWRlUHJvamVjdFJlcXVlc3QSHQoKcHJvamVjdF9pZBgBIAEoCVIJcHJvamVjdElkIhUK
+    E0hpZGVQcm9qZWN0UmVzcG9uc2UiQgoNUmVzaXplUmVxdWVzdBIbCglicmFuY2hfaWQYASABKAlSCGJyYW5jaElkEhQK
+    BXJhdGlvGAIgASgBUgVyYXRpbyIQCg5SZXNpemVSZXNwb25zZSIbChlTaG93TmV4dE5lZWRpbmdZb3VSZXF1ZXN0IjMK
+    GlNob3dOZXh0TmVlZGluZ1lvdVJlc3BvbnNlEhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQiXgoRUmVwb3J0Vmlld1JlcXVl
+    c3QSJQoOd2luZG93X2ZvY3VzZWQYASABKAhSDXdpbmRvd0ZvY3VzZWQSIgoNc2hvd25fdGFiX2lkcxgCIAMoCVILc2hv
+    d25UYWJJZHMiFAoSUmVwb3J0Vmlld1Jlc3BvbnNlIioKD01hcmtTZWVuUmVxdWVzdBIXCgd0YWJfaWRzGAEgAygJUgZ0
+    YWJJZHMiEgoQTWFya1NlZW5SZXNwb25zZSI/ChFTZXRTaWRlYmFyUmVxdWVzdBIqCgdzaWRlYmFyGAEgASgLMhAuZGVz
+    ay52MS5TaWRlYmFyUgdzaWRlYmFyIhQKElNldFNpZGViYXJSZXNwb25zZSJfChJGb2xkUHJvamVjdFJlcXVlc3QSHQoK
+    cHJvamVjdF9pZBgBIAEoCVIJcHJvamVjdElkEioKB2ZvbGRpbmcYAiABKA4yEC5kZXNrLnYxLkZvbGRpbmdSB2ZvbGRp
+    bmciFQoTRm9sZFByb2plY3RSZXNwb25zZSppCglBdHRlbnRpb24SGQoVQVRURU5USU9OX1VOU1BFQ0lGSUVEEAASEgoO
+    QVRURU5USU9OX05PTkUQARIXChNBVFRFTlRJT05fTkVFRFNfWU9VEAISFAoQQVRURU5USU9OX1VOU0VFThADKmMKCEFj
+    dGl2aXR5EhgKFEFDVElWSVRZX1VOU1BFQ0lGSUVEEAASEQoNQUNUSVZJVFlfSURMRRABEhQKEEFDVElWSVRZX1dPUktJ
+    TkcQAhIUChBBQ1RJVklUWV9XQUlUSU5HEAMqWgoHRm9sZGluZxIXChNGT0xESU5HX1VOU1BFQ0lGSUVEEAASEAoMRk9M
+    RElOR19BVVRPEAESEAoMRk9MRElOR19PUEVOEAISEgoORk9MRElOR19DTE9TRUQQAypgCgdUYWJLaW5kEhgKFFRBQl9L
+    SU5EX1VOU1BFQ0lGSUVEEAASEwoPVEFCX0tJTkRfQ0xBVURFEAESEgoOVEFCX0tJTkRfU0hFTEwQAhISCg5UQUJfS0lO
+    RF9BR0VOVBADYgZwcm90bzM=
+    """,
+  imports = [Layout.protoFile, Timestamp.protoFile]
+)

@@ -1,0 +1,127 @@
+import Core.Event (Deed, EventId, Page)
+import Core.Samples
+import Core.Seats (Manner, Place, Seat, Sight, Step, TabId)
+import Core.Ticket (Ticket, TicketId)
+import Std.Map
+
+Seat _seat = Seat(
+  place = Here,
+  tab = TabId("tab"),
+  column = Ticket.todo,
+  hasWorked = True,
+  isCut = False,
+  isReminded = False,
+  movedAt = Samples.morning,
+  heard = EventId(1)
+)
+
+(String, Deed) _start = ("loop", Assigned(to = Some("loop")))
+
+(String, Deed) _comment = ("ada", Commented(text = "Use the other one."))
+
+Page _held(Array<(String, Deed)> since) {
+  Samples.page(Samples.held(7, Ticket.todo), [_start] ++ since)
+}
+
+Step _next(Seat seat, Page page, Sight sight) {
+  seat.next(Samples.loop, page, sight, Samples.after(5))
+}
+
+whatOthersWriteReachesTheSessionOnce[Test]() {
+  text = "New on ticket 7:\n\nada wrote: Use the other one."
+  heard = Seat(..._seat, heard = EventId(3))
+  page = _held([_comment, ("loop", Commented(text = "Decided: that."))])
+  Test.assertEqual(Hears(seat = heard, manner = IntoTheTurn, text), _next(_seat, page, Busy))
+  Test.assertEqual(GoesOn(heard), _next(heard, page, Busy))
+  // To one that is between turns it begins a new one.
+  Test.assertEqual(
+    Hears(seat = Seat(...heard, hasWorked = False), manner = AsANewTurn, text),
+    _next(Seat(..._seat, isReminded = True), page, Idle)
+  )
+}
+
+aTicketTakenAwayStopsItsSession[Test]() {
+  gone = (Ticket ticket, Array<(String, Deed)> since) ->
+    _next(_seat, Samples.page(ticket, [_start] ++ since), Busy)
+  Test.assertEqual([IsStopped, IsStopped, IsStopped], [
+    gone(Samples.waiting(7, Ticket.todo), [("ada", Assigned(to = None))]),
+    gone(
+      Ticket(...Samples.held(7, Ticket.todo), holder = Some(1)),
+      [("ada", Assigned(to = Some("ada")))]
+    ),
+    gone(Samples.held(7, Ticket.you), [("ada", Samples.moved(Ticket.todo, Ticket.you)), _comment])
+  ])
+}
+
+aSessionThatHandsItsTicketOnIsLeftInPeace[Test]() {
+  page = Samples.page(
+    Samples.waiting(7, Ticket.check),
+    [_start, _comment, ("loop", Samples.moved(Ticket.todo, Ticket.check))]
+  )
+  Test.assertEqual(Leaves, _next(_seat, page, Busy))
+}
+
+aSessionThatEndsWithTheTicketIsToldOnceMore[Test]() {
+  reminded = Seat(..._seat, hasWorked = False, isReminded = True)
+  Test.assertEqual(
+    Hears(seat = reminded, manner = AsANewTurn, text = Seats.reminder),
+    _next(_seat, _held([]), Idle)
+  )
+  // Until its new turn is seen, its tab is idle still.
+  Test.assertEqual(GoesOn(reminded), _next(reminded, _held([]), Idle))
+  ends = (Bool isCut, Sight sight) ->
+    _next(Seat(...reminded, hasWorked = True, isCut), _held([]), sight)
+  // Neither an error, a limit nor somebody who closes the tab is its own doing.
+  Test.assertEqual(
+    [IsGivenUp(isToBlame = True), IsGivenUp(isToBlame = False), IsGivenUp(isToBlame = False)],
+    [ends(False, Idle), ends(True, Idle), ends(False, Closed)]
+  )
+}
+
+twoInARowLetATicketGoWhenNothingHappenedBetween[Test]() {
+  letGo = ("loop", Commented(text = Seats.letGo))
+  isAgain = (Array<(String, Deed)> since) -> Seats.isLetGoAgain(Samples.loop, _held(since))
+  Test.assertEqual([False, True, True, False, False], [
+    isAgain([]),
+    isAgain([letGo, _start]),
+    isAgain([_comment, letGo, _start, ("loop", Commented(text = "I began."))]),
+    isAgain([letGo, _comment, _start]),
+    isAgain([letGo, ("loop", Samples.moved(Ticket.check, Ticket.todo)), _start])
+  ])
+}
+
+aSessionThatStandsStillForAnHourIsGivenUp[Test]() {
+  at = (Seat seat, Int minute, Sight sight) ->
+    seat.next(Samples.loop, _held([]), sight, Samples.after(minute))
+  moved = Seat(..._seat, movedAt = Samples.after(30))
+  Test.assertEqual(
+    [GoesOn(_seat), IsGivenUp(isToBlame = True), GoesOn(moved), GoesOn(_seat)],
+    [at(_seat, 60, Busy), at(_seat, 61, Busy), at(moved, 61, Busy), at(_seat, 61, Away)]
+  )
+  // It never began.
+  Test.assertEqual(IsGivenUp(isToBlame = False), at(Seat(..._seat, hasWorked = False), 61, Idle))
+}
+
+nothingIsDecidedOfASessionWhoseMachineIsAway[Test]() {
+  taken = Samples.page(Samples.waiting(7, Ticket.todo), [_start, ("ada", Assigned(to = None))])
+  Test.assertEqual(
+    [GoesOn(_seat), GoesOn(_seat)],
+    [_next(_seat, _held([_comment]), Away), _next(_seat, taken, Away)]
+  )
+}
+
+urgentOnesGoFirstAndEachMachineHasItsRoom[Test]() {
+  todo = (Int id) -> Samples.waiting(id, Ticket.todo)
+  work = There("work")
+  tickets = [
+    (todo(1), Here),
+    (todo(2), Here),
+    (Samples.urgent(todo(3)), Here),
+    (todo(4), work),
+    (todo(5), There("away"))
+  ]
+  seated = (Int here) ->
+    Seats.seated(tickets, Map.fromArray([(Here, here), (work, 1)])).map((one) -> one.id)
+  Test.assertEqual([TicketId(3), TicketId(1), TicketId(4)], seated(2))
+  Test.assertEqual([TicketId(4)], seated(0))
+}

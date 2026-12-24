@@ -1,0 +1,25 @@
+/// What Loop says of what it does, a line for each: `seat: #42 todo in tab-7`.
+
+import Std.Process
+
+effect Journal {
+  write(String kind, String detail)
+}
+
+/// For the unit, whose output is the host's journal.
+a toOutput[Go, r](a fn[Journal, r]() action) {
+  match action() {
+    Journal.write(kind, detail) -> Process.print("${kind}: ${detail}")
+  }
+}
+
+/// The value, or nothing and a line of why.
+Option<a> tried[Journal](Result<e, a> result, String kind, String fn(e) why) {
+  match result {
+    Ok(value) -> Some(value),
+    Err(error) -> {
+      Journal.write(kind, why(error))
+      None
+    }
+  }
+}

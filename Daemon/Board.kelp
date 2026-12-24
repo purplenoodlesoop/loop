@@ -1,0 +1,132 @@
+/// The board: an agentboard, over its HTTP API.
+
+import Core.Event (EventId, Page)
+import Core.Ticket (Slug, Ticket, TicketId, User)
+import Lib.Http (ClientOptions, Credentials, Http, HttpError, HttpStreams, Kind, Method, NoAnswer, Patience, Request)
+import Lib.Url (Url)
+import Std.Json (FromJson)
+import Std.Time
+
+type BoardError =
+  | Unreachable(String)
+  /// The status and what the board said: 404 for a ticket that is not there, 409 for a change that
+  /// came too late.
+  | Declined(Int status, String said)
+  | Unreadable(String)
+
+/// What Loop writes to a ticket. A column is left as it is with `None`.
+type Change(Option<Slug> to, Holder holder, String comment)
+
+type Holder = Loop | Nobody
+
+/// The board as Loop's own user.
+effect Board {
+  Result<BoardError, User> me(),
+  /// In the board's order.
+  Result<BoardError, Array<Ticket>> tickets(Slug column),
+  Result<BoardError, Page> page(TicketId ticket),
+  /// Changes the ticket if it still is in the column, and with the holder, that are given here. The
+  /// board compares the column, and the stay in it if it can; the holder is read just before.
+  Result<BoardError, ()> change(Ticket ticket, Change change)
+}
+
+String errorMessage(BoardError error) {
+  match error {
+    Unreachable(why) -> "board unreachable: ${why}",
+    Declined(status, said) -> "board refused (${status}): ${said}",
+    Unreadable(why) -> "board answer unreadable: ${why}"
+  }
+}
+
+/// Where the board is, and the key of Loop's user on it.
+type Access(Url url, Secret<String> key)
+
+type _Query(Int limit, String column)
+
+type _Patch(
+  Slug ifColumn as "if_column",
+  EventId ifEntry as "if_entry",
+  Slug column,
+  Option<String> assignee,
+  String comment
+)
+
+/// Asks the board.
+a run[Http, r](Access access, a fn[Board, r]() action) {
+  match action() {
+    Board.me() -> try(() -> access._ask(["me"])),
+    Board.tickets(Slug(column)) ->
+      try(() -> access._askUrl(access._url(["tickets"]).asking(_Query(limit = 500, column)))),
+    Board.page(ticket) -> try(() -> access._page(ticket)),
+    Board.change(ticket, change) -> try(() -> access._change(ticket, change))
+  }
+}
+
+Page _page[Http, Fail<BoardError>](Access access, TicketId ticket) {
+  access._ask(["tickets", ticket.format()])
+}
+
+_change[Http, Fail<BoardError>](Access access, Ticket ticket, Change change) {
+  page = access._page(ticket.id)
+  if page.ticket.column != ticket.column || page.ticket.holder != ticket.holder {
+    fail(Declined(status = 409, said = "it is not where it was"))
+  }
+  patch = _Patch(
+    ifColumn = ticket.column,
+    ifEntry = page.entry(),
+    column = change.to.getOr(ticket.column),
+    assignee = match change.holder {
+      Loop -> Some("me"),
+      Nobody -> None
+    },
+    comment = change.comment
+  )
+  url = access._url(["tickets", ticket.id.format()])
+  mapError(_errorOf, () -> access._as(Http.request(Patch, url, Http.json(patch))).tell(_patience))
+}
+
+Patience _patience = Within(Time.seconds(30))
+
+/// A column of 500 tickets is one answer.
+ClientOptions client = ClientOptions(...Http.usual, largest = 64 * 1024 * 1024)
+
+Url _url(Access access, Array<String> path) {
+  access.url.to(["api"] ++ path)
+}
+
+Request _as(Access access, Request request) {
+  request.with(Http.authorization, Bearer(token = access.key))
+}
+
+a _ask[Http, FromJson<a>, Fail<BoardError>](Access access, Array<String> path) {
+  access._askUrl(access._url(path))
+}
+
+a _askUrl[Http, FromJson<a>, Fail<BoardError>](Access access, Url url) {
+  mapError(_errorOf, () -> access._as(Http.get(url)).ask(_patience))
+}
+
+BoardError _errorOf(HttpError error) {
+  match error {
+    Unanswered(why) -> Unreachable(Http.noAnswerMessage(why)),
+    Http.Refused(answer) ->
+      Declined(status = answer.status.numberOf(), said = Http.toText(answer.content).getOr("")),
+    Http.Unreadable(why) -> Unreadable(why.errorMessage())
+  }
+}
+
+/// Runs the action each time that the board's stream says something, until it ends. What it says is
+/// not read: whoever hears it looks at the board.
+follow[HttpStreams, Async, Fail<BoardError>, r](Access access, fn[Async, r]() action) {
+  mapError(
+    (NoAnswer why) -> Unreachable(Http.noAnswerMessage(why)),
+    () -> {
+      request = access._as(Http.get(access._url(["stream"])))
+      with incoming = request.download(AsLongAsItTakes)
+      if incoming.status.kindOf() != Success {
+        fail(Declined(status = incoming.status.numberOf(), said = "no stream"))
+      }
+      Http.forEach(incoming.parts, (_) -> action())
+    }
+  )
+}

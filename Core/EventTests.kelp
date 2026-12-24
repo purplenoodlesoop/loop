@@ -1,0 +1,41 @@
+import Core.Event (Deed, Event, EventId, Page)
+import Core.Samples
+import Core.Ticket (Project, Ticket, TicketId)
+import Std.Json (JsonError)
+
+aPageIsReadAsTheBoardWritesIt[Test]() {
+  written = """
+    {"id":7,"title":"t","body":"Do it.","column":"you","project":"web","projects":["web","api"],
+    "assignee":"loop","assignee_id":2,"priority":"urgent","updated_at":"2026-11-01T00:00:00.000Z",
+    "events":[
+    {"id":3,"ticket_id":7,"user":"ada","user_kind":"human","type":"created","body":""},
+    {"id":4,"ticket_id":7,"user":"loop","user_kind":"agent","type":"moved","body":"Todo → You"},
+    {"id":5,"ticket_id":7,"user":"loop","user_kind":"agent","type":"moved","body":"Build → External block"},
+    {"id":6,"ticket_id":7,"user":"loop","user_kind":"agent","type":"assigned","body":""},
+    {"id":8,"ticket_id":7,"user":"ada","user_kind":"human","type":"comment","body":"Yes."}]}
+    """
+  by = (Int id, String user, Deed deed) ->
+    Event(id = EventId(id), user, isByHuman = user == Samples.owner, deed)
+  Result<JsonError, Page> read = try(() -> Json.decode(written))
+  Test.assertEqual(
+    Ok(Page(
+      ticket = Ticket(
+        id = TicketId(7),
+        column = Ticket.you,
+        projects = [Project("web"), Project("api")],
+        holder = Some(2),
+        updatedAt = Samples.morning,
+        priority = Some("urgent")
+      ),
+      body = "Do it.",
+      events = [
+        by(3, "ada", Created),
+        by(4, "loop", Samples.moved(Ticket.todo, Ticket.you)),
+        by(5, "loop", Moved(from = None, to = None)),
+        by(6, "loop", Assigned(to = None)),
+        by(8, "ada", Commented(text = "Yes."))
+      ]
+    )),
+    read
+  )
+}

@@ -1,0 +1,178 @@
+// The program as it runs, over sockets: a board that answers over HTTP, a deskd that answers over a
+// socket, and one ticket on its way into a tab.
+
+import Core.Seats (Place)
+import Daemon.Board (Access)
+import Daemon.Config (Config)
+import Daemon.Running
+import Desk.Briefing (Prose)
+import Desk.Machines (Machine)
+import Desk.Samples
+import Desk.V1.Claude as Claude (Priority, SendRequest)
+import Desk.V1.Events as Events (Event, Kind, SubscribeResponse)
+import Desk.V1.Status as Status (GetStatusResponse)
+import Desk.V1.Tabs as Wire (OpenRequest)
+import Desk.V1.Workspace as Workspace (Activity, AddProjectResponse, GetResponse, Tab)
+import Lib.Http (Credentials, Method, Response, Status)
+import Lib.Http.Server as Web (CannotListen, Listen, Route)
+import Lib.Ip (Endpoint)
+import Lib.Rpc (Address, RpcError)
+import Lib.Rpc.Server as Rpcs
+import Lib.Unix (Callers)
+import Std.Bytes
+import Std.Chan (Chan)
+import Std.File (FileError)
+import Std.Map
+import Std.String
+import Std.Task
+
+// The board: ticket 7 waits in Todo until somebody takes it, and is written on once its tab works.
+
+type _Stage = Waiting | Held | Written
+
+String _ticket(_Stage stage) {
+  created = "{\"id\":4,\"user\":\"ada\",\"user_kind\":\"human\",\"type\":\"created\",\"body\":\"\"}"
+  comment =
+    ",{\"id\":9,\"user\":\"ada\",\"user_kind\":\"human\",\"type\":\"comment\",\"body\":\"hi\"}"
+  "{\"id\":7,\"title\":\"t\",\"body\":\"\",\"column\":\"todo\",\"projects\":[\"web\"]," ++
+    "\"assignee_id\":${if stage == Waiting { "null" } else { "2" }}," ++
+    "\"updated_at\":\"2099-11-01T00:00:00Z\"," ++
+    "\"events\":[${created}${if stage == Written { comment } else { "" }}]}"
+}
+
+Response _json(String text) {
+  Http.answer(Okay, Http.text(text))
+}
+
+// `patches` gets what is written, and the stream says something when `working` closes.
+Array<Route<[State<_Stage>, r]>> _board(Chan<String> patches, Chan<()> working) {
+  [
+    Web.at("api", [
+      Web.at("me", [Web.on(Get, (_) -> _json("{\"id\":2,\"name\":\"loop\"}"))]),
+      Web.at("stream", [
+        Web.streaming(Get, (_, _) -> Web.inParts(Okay, (send) -> {
+          working.forEach((_) -> ())
+          State.update((_) -> Written)
+          send(Bytes.fromString("data: {}\n\n"))
+          Task.forever()
+        }))
+      ]),
+      Web.at("tickets", [
+        Web.on(Get, (request) -> {
+          isAsked = request.url.format().contains("column=todo")
+          _json(if isAsked { "[${State.get()._ticket()}]" } else { "[]" })
+        }),
+        Web.at("7", [
+          Web.on(Get, (_) -> _json(State.get()._ticket())),
+          Web.on(Patch, (request) -> {
+            key = match request.valueOf(Http.authorization) {
+              Some(Bearer(token)) -> token.expose(),
+              else -> ""
+            }
+            State.update((_) -> Held)
+            patches.send("${key} ${Http.toText(request.content).getOr("")}")
+            _json("{}")
+          })
+        ])
+      ])
+    ])
+  ]
+}
+
+// Desk: one new tab, which works from then on, and what is said in it.
+
+Array<Rpcs.Route<r>> _desk(Chan<OpenRequest> opened, Chan<()> open, Chan<SendRequest> said) {
+  event = (UInt64 sequence, Array<Tab> tabs) -> SubscribeResponse(event = Some(Event(
+    sequence,
+    kind = Some(Events.Workspace(workspace = Samples.workspace("/projects/other", tabs)))
+  )))
+  [
+    Rpcs.streaming(Events.eventsSubscribe, (_, _, send) -> {
+      send(event(1, []))
+      open.forEach((_) -> ())
+      send(event(2, [Tab(...Samples.tab("tab", "7", "todo"), activity = ActivityWorking)]))
+      Task.forever()
+    }),
+    Rpcs.unary(Status.statusGetStatus, (_, _) -> GetStatusResponse(status = None, sequence = 1)),
+    Rpcs.unary(Workspace.workspaceGet, (_, _) ->
+      GetResponse(workspace = Some(Samples.workspace("/projects/other", [])), sequence = 1)
+    ),
+    Rpcs.unary(Workspace.workspaceAddProject, (_, _) -> AddProjectResponse(projectId = "p1")),
+    Rpcs.unary(Wire.tabsOpen, (_, request) -> {
+      opened.send(request)
+      Wire.OpenResponse(tabId = "tab")
+    }),
+    Rpcs.unary(Wire.tabsSetLabels, (_, _) -> Wire.SetLabelsResponse),
+    Rpcs.unary(Claude.claudeSend, (_, request) -> {
+      said.send(request)
+      Claude.SendResponse(queuedId = "")
+    })
+  ]
+}
+
+Config _config(String folder, Access access) {
+  projects = "${folder}/projects"
+  here = Machine(deskd = Socket("${folder}/deskd-http.sock"), projects, agent = None, cap = 1)
+  Config(
+    board = access.url,
+    keyFile = "",
+    link = "https://board.example.org",
+    prose = "",
+    skills = None,
+    projects,
+    model = "opus",
+    machines = Map.fromArray([(Here, here)]),
+    restAt = 70.0
+  )
+}
+
+aTicketGetsItsTabAndItsTabGetsTheNews[Test, Go, Async]() {
+  (patches, opened, said) = (Chan.make(10), Chan.make(10), Chan.make(10))
+  (open, working) = (Chan.make(1), Chan.make(1))
+  run = () -> {
+    with folder = File.temporary()
+    listen = UnixSocket(path = "${folder}/deskd-http.sock", callers = OwnUser)
+    here = match Ip.parse("127.0.0.1") {
+      Some(ip) -> Plain(Endpoint(ip, port = 0)),
+      None -> unreachable("it is an address")
+    }
+    with _ = Rpcs.serve(listen, Rpcs.usual, _desk(opened, open, said))
+    with bound = Web.serve(here, Web.usual, _board(patches, working))
+    access = Access(url = Web.url(bound), key = secret("the-key"))
+    prose = Prose(session = "All.", todo = "Do it.", check = "Check it.", agent = "")
+    Task.race(
+      () -> {
+        Running.run(_config(folder, access), prose, access)
+        []
+      },
+      () -> {
+        patch = patches.receive()
+        request = opened.receive()
+        open.close()
+        working.close()
+        news = said.receive()
+        Test.assertEqual(
+          Some(
+            "the-key {\"if_column\":\"todo\",\"if_entry\":4,\"column\":\"todo\",\"assignee\":\"me\",\"comment\":\"\"}"
+          ),
+          patch
+        )
+        Test.assertEqual(
+          Some(("p1", "opus", "All.\n\nDo it.", "${folder}/projects", "Ticket 7.")),
+          request.map((one) -> (one.projectId, one.model, one.instructions, one.cwd, one.prompt))
+        )
+        Test.assertEqual(
+          Some(("tab", "New on ticket 7:\n\nada wrote: hi")),
+          news.map((one) -> (one.tabId, one.text))
+        )
+        [()]
+      }
+    )
+  }
+  (ended, _) = runState(Waiting, () -> {
+    Result<FileError, Result<RpcError, Result<CannotListen, Array<()>>>> all =
+      try(() -> try(() -> try(run)))
+    all
+  })
+  Test.assertEqual(Ok(Ok(Ok([()]))), ended)
+}

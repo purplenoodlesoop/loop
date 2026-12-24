@@ -1,0 +1,53 @@
+/// Tickets and events for tests.
+
+import Core.Event (Deed, Event, EventId, Page)
+import Core.Ticket (Project, Slug, Ticket, TicketId, User)
+import Std.Array
+import Std.Time (Instant)
+
+User loop = User(id = 2, name = "loop")
+
+String owner = "ada"
+
+/// Midnight in UTC.
+Instant morning = Time.fromUnix(1793491200)
+
+Instant after(Int minutes) {
+  morning.add(Time.minutes(minutes))
+}
+
+Ticket waiting(Int id, Slug column) {
+  Ticket(
+    id = TicketId(id),
+    column,
+    projects = [Project("web")],
+    holder = None,
+    updatedAt = morning,
+    priority = Some("normal")
+  )
+}
+
+Ticket held(Int id, Slug column) {
+  Ticket(...waiting(id, column), holder = Some(loop.id))
+}
+
+Ticket urgent(Ticket ticket) {
+  Ticket(...ticket, priority = Some("urgent"))
+}
+
+Deed moved(Slug from, Slug to) {
+  Moved(from = Some(from), to = Some(to))
+}
+
+/// The page of a ticket on which these did these things, in their order.
+Page page(Ticket ticket, Array<(String, Deed)> deeds) {
+  Page(
+    ticket,
+    body = "",
+    events = deeds
+      .indexed()
+      .map(((index, (user, deed))) ->
+        Event(id = EventId(index + 1), user, isByHuman = user == owner, deed)
+      )
+  )
+}

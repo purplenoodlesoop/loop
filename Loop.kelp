@@ -1,0 +1,32 @@
+/// Loop: when a ticket on the board needs work, it opens a session for it on the right machine.
+
+import Daemon.Board (Access)
+import Daemon.Config
+import Daemon.Running
+import Desk.Briefing
+import Std.File
+import Std.Process
+import Std.String
+
+main[Go, Async]() {
+  match Process.arguments() {
+    ["run"] -> match _run() {
+      Fail.raise(error) -> abort _refuse(error.errorMessage()),
+      Fail.raise(error) -> abort _refuse(File.errorMessage(error)),
+      else -> ()
+    },
+    else -> _refuse("usage: loop run")
+  }
+}
+
+_run[Go, Async, Fail<Config.ConfigError>, Fail<File.FileError>]() {
+  config = Config.read()
+  prose = Briefing.read(config.prose)
+  key = secret(File.read(config.keyFile).trim())
+  Running.run(config, prose, Access(url = config.board, key))
+}
+
+_refuse[Go](String why) {
+  Process.printError(why)
+  Process.exit(1)
+}

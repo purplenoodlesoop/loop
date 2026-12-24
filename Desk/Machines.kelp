@@ -1,0 +1,101 @@
+/// The machines that tickets run on, each with a deskd of its own.
+
+import Core.Seats (Place)
+import Lib.Rpc (Address)
+import Std.Int
+import Std.Json (JsonError)
+import Std.Map (Map)
+import Std.String
+import Std.UInt16
+
+type Machine(
+  /// Where its deskd takes programs.
+  Address deskd,
+  /// The folder of its clones.
+  String projects,
+  /// What its sessions run in, when that is not Claude Code.
+  Option<Agent> agent,
+  /// How many tickets it works on at once.
+  Int cap
+)
+
+/// A coding agent that deskd runs, by its id there, with the model and the effort that every session
+/// starts with.
+type Agent(String id, String model, String effort)
+
+type _Written(String address, String projects, Option<Agent> agent, Option<Int> cap)
+
+type Unread = NoMachines(JsonError) | NoAddress(String)
+
+String errorMessage(Unread error) {
+  match error {
+    NoMachines(why) -> why.errorMessage(),
+    NoAddress(text) -> "not a host:port address: ${text}"
+  }
+}
+
+/// This machine and the others, `{"work": {"address": "192.0.2.7:7741", "projects": "/srv/projects"}}`.
+/// One that names no `cap` has that of this machine.
+Map<Place, Machine> parse[Fail<Unread>](Machine here, String others) {
+  Map<String, _Written> written = mapError(NoMachines, () -> Json.decode(others))
+  named = written
+    .toArray()
+    .map(((name, one)) -> {
+      deskd = _programs(one.address).orFail(NoAddress(one.address))
+      cap = one.cap.getOr(here.cap)
+      (There(name), Machine(deskd, projects = one.projects, agent = one.agent, cap))
+    })
+  Map.fromArray([(Here, here)] ++ named)
+}
+
+// The address is that of the port for desk's app. Programs have the next one.
+Option<Address> _programs(String address) {
+  parts = address.split(":")
+  last = parts.length() - 1
+  host = String.join(parts.slice(0, last), ":")
+  programs = parts.get(last).flatMap(Int.parse).flatMap((port) -> UInt16.fromInt(port + 1))
+  if host == "" { None } else { programs.map((port) -> Host(host, port)) }
+}
+
+/// Where a project runs, by the first word of its host file, `<project>.machine`.
+Place placeOf(Option<String> hostFile) {
+  match hostFile.getOr("").words() {
+    [] -> Here,
+    [name, ...] -> There(name)
+  }
+}
+
+/// `this machine`, or its name.
+String describe(Place place) {
+  match place {
+    Here -> "this machine",
+    There(name) -> name
+  }
+}
+
+theHostsMachinesAreRead[Test]() {
+  here = Machine(deskd = Socket("/d.sock"), projects = "/projects", agent = None, cap = 4)
+  read = (String text) -> try(() -> here.parse(text))
+  kiro = Agent(id = "kiro", model = "opus", effort = "high")
+  work = Machine(
+    deskd = Host(host = "2001:db8::1", port = 7742),
+    projects = "/srv",
+    agent = Some(kiro),
+    cap = 2
+  )
+  Test.assertEqual(Ok(Map.fromArray([(Here, here)])), read("{}"))
+  Test.assertEqual(
+    Ok(Map.fromArray([(Here, here), (There("work"), work)])),
+    read(
+      "{\"work\":{\"address\":\"2001:db8::1:7741\",\"projects\":\"/srv\",\"cap\":2,\"agent\":{\"id\":\"kiro\",\"model\":\"opus\",\"effort\":\"high\"}}}"
+    )
+  )
+  Test.assertEqual(
+    Err(NoAddress(":7741")),
+    read("{\"work\":{\"address\":\":7741\",\"projects\":\"/srv\",\"cap\":null,\"agent\":null}}")
+  )
+}
+
+aProjectRunsHereUnlessItsFileNamesAMachine[Test]() {
+  Test.assertEqual([Here, Here, There("work")], [None, Some(" \n"), Some("work\n")].map(placeOf))
+}

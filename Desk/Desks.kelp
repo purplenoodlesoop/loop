@@ -1,0 +1,230 @@
+/// The deskds of the machines: what loop asks of one, and what one tells of itself.
+
+import Core.Seats (Manner, Place, TabId)
+import Desk.Machines (Machine)
+import Desk.V1.Claude as Claude (Content, InterruptRequest, Priority, SendRequest, TurnState)
+import Desk.V1.Events as Events (Event, Kind, SubscribeRequest)
+import Desk.V1.Status as Status (GetStatusRequest, StatusSnapshot)
+import Desk.V1.Tabs as Wire (OpenRequest, SetLabelsRequest)
+import Desk.V1.Workspace as Workspace (AddProjectRequest, GetRequest, WorkspaceSnapshot)
+import Lib.Protobuf (Message)
+import Lib.Rpc (Address, Calling, RpcError, Status, Unary)
+import Lib.Rpc.Client (ConnectionOver, Destination, Http1, Options, Security, Target)
+import Std.Map (Map)
+import Std.Task
+import Std.Time (Clock, Duration)
+
+type DeskError =
+  /// Nothing is known to have been done.
+  | Unreached(String)
+  /// It answered, with a no.
+  | Denied(String)
+
+/// What loop asks of the deskd of a machine.
+effect Desks {
+  Result<DeskError, WorkspaceSnapshot> workspace(Place place),
+  /// Lists the folder as a project and gives its id.
+  Result<DeskError, String> addProject(Place place, String folder),
+  Result<DeskError, TabId> open(Place place, OpenRequest request),
+  /// An empty label goes away, and those that are not named stay.
+  Result<DeskError, ()> label(Place place, TabId tab, Map<String, String> labels),
+  Result<DeskError, ()> say(Place place, TabId tab, Manner manner, String text),
+  /// Ends the turn that the tab is in.
+  Result<DeskError, ()> interrupt(Place place, TabId tab)
+}
+
+String errorMessage(DeskError error) {
+  match error {
+    Unreached(why) -> "deskd unreachable: ${why}",
+    Denied(why) -> "deskd refused: ${why}"
+  }
+}
+
+/// Asks the deskds of these machines.
+a run[Go, Async, r](Map<Place, Machine> machines, a fn[Desks, r]() action) {
+  match action() {
+    Desks.workspace(place) -> _ask(machines, place, Workspace.workspaceGet, GetRequest, _shown),
+    Desks.addProject(place, folder) ->
+      _ask(machines, place, Workspace.workspaceAddProject, AddProjectRequest(folder), (answer) ->
+        answer.projectId
+      ),
+    Desks.open(place, request) ->
+      _ask(machines, place, Wire.tabsOpen, request, (answer) -> TabId(answer.tabId)),
+    Desks.label(place, TabId(tab), labels) ->
+      _ask(machines, place, Wire.tabsSetLabels, SetLabelsRequest(tabId = tab, labels), (_) -> ()),
+    Desks.say(place, TabId(tab), manner, text) -> {
+      priority = match manner {
+        IntoTheTurn -> PriorityNow,
+        AsANewTurn -> PriorityNext
+      }
+      request = SendRequest(tabId = tab, text, images = [], priority)
+      _ask(machines, place, Claude.claudeSend, request, (_) -> ())
+    },
+    Desks.interrupt(place, TabId(tab)) ->
+      _ask(machines, place, Claude.claudeInterrupt, InterruptRequest(tabId = tab), (_) -> ())
+  }
+}
+
+WorkspaceSnapshot _shown(Workspace.GetResponse answer) {
+  answer.workspace.getOr(
+    WorkspaceSnapshot(projects = [], window = None, sidebar = None, agents = [])
+  )
+}
+
+// A workspace with many long names, and an item with a large result, are one message.
+Options _options = Options(...Client.usual, message = 64 * 1024 * 1024)
+
+Target _target(Address address) {
+  Target(to = At(address), security = Plaintext)
+}
+
+Result<DeskError, b> _ask[Go, Async, Message<q>, Message<a>](
+  Map<Place, Machine> machines,
+  Place place,
+  Unary<q, a> method,
+  q request,
+  b fn(a) meaning
+) {
+  try(() -> {
+    machine = machines.get(place).orFail(Unreached("no such machine"))
+    mapError(_errorOf, () -> {
+      with desk = _target(machine.deskd).connectOverHttp1()
+      meaning(desk.call(method, request, _options))
+    })
+  })
+}
+
+DeskError _errorOf(RpcError error) {
+  match error.status {
+    Unavailable | DeadlineExceeded -> Unreached(error.message),
+    else -> Denied(error.errorMessage())
+  }
+}
+
+/// What Loop hears of a machine.
+type Signal =
+  /// Its deskd answers, and tells what happens from now on.
+  | Reached(WorkspaceSnapshot workspace, Float used)
+  | Lost(String why)
+  /// Its tabs changed.
+  | Listed(WorkspaceSnapshot)
+  /// The session in the tab did something.
+  | Moved(TabId)
+  /// Something ended what the session in the tab did: an error, a limit, a stop.
+  | CutShort(TabId)
+  /// How much of its plan is used, in percent.
+  | Used(Float)
+
+/// How long a deskd that sends nothing is believed to be there, and then how long it has to say so. A
+/// machine that sleeps never ends its stream.
+type Patience(Duration quiet, Duration answer)
+
+Patience usual = Patience(quiet = Time.minutes(2), answer = Time.seconds(15))
+
+/// Follows a machine's deskd for ever, over every loss, and tells what happens there.
+follow[Go, Async, Clock, r](Address address, Patience patience, fn[Async, r](Signal) tell) {
+  _ = runState(0, () -> _followAgain(address, patience, tell))
+}
+
+// The state is the number of the last event.
+_followAgain[Go, Async, Clock, State<UInt64>, r](
+  Address address,
+  Patience patience,
+  fn[Async, r](Signal) tell
+) {
+  Result<RpcError, ()> ended = try(() -> {
+    with desk = _target(address).connectOverHttp1()
+    Task.race(() -> _listen(desk, patience, tell), () -> _probe(desk, patience, tell))
+  })
+  tell(Lost(why = match ended {
+    Ok(_) -> "the event stream ended",
+    Err(error) -> _errorOf(error).errorMessage()
+  }))
+  Clock.sleep(Time.seconds(5))
+  _followAgain(address, patience, tell)
+}
+
+// The last event is asked for again, or everything when there was none: deskd answers either at once,
+// and so says that the stream stands.
+_listen[Calling, State<UInt64>, r](
+  ConnectionOver<Http1> desk,
+  Patience patience,
+  fn[Async, r](Signal) tell
+) {
+  last = State.get()
+  request = SubscribeRequest(afterSequence = if last == 0 { 0 } else { last - 1 })
+  _ = runState(False, () -> desk.receive(
+    Events.eventsSubscribe,
+    request,
+    Options(..._options, deadline = None),
+    (message) -> if State.modify((Bool hasStood) -> (hasStood, True)) {
+      message.event.forEach((event) -> _hear(desk, event, tell))
+    } else {
+      tell(Reached(workspace = _workspace(desk), used = _use(desk, patience)))
+      message.event.forEach(_count)
+    }
+  ))
+}
+
+_count[State<UInt64>](Event event) {
+  if event.sequence != 0 { State.update((_) -> event.sequence) }
+}
+
+_hear[Calling, State<UInt64>, r](
+  ConnectionOver<Http1> desk,
+  Event event,
+  fn[Async, r](Signal) tell
+) {
+  _count(event)
+  match event.kind {
+    Some(Events.Workspace(workspace)) -> tell(Listed(workspace)),
+    Some(Item(item = changed)) ->
+      changed.item.forEach((item) -> _hearItem(TabId(changed.tabId), item, tell)),
+    Some(ClaudeState(claudeState = state)) if state.turn == TurnStateFailed ->
+      tell(CutShort(TabId(state.tabId))),
+    Some(Events.Status(status)) -> tell(Used(_usedOf(status))),
+    // Events were missed.
+    Some(KindResync(...)) -> tell(Listed(_workspace(desk))),
+    else -> ()
+  }
+}
+
+_hearItem[Async, r](TabId tab, Claude.Item item, fn[Async, r](Signal) tell) {
+  match item.content {
+    Some(Notice(...) | Interrupted(...)) -> tell(CutShort(tab)),
+    // What is said to it is no step of its own, and the last only says how long it took.
+    Some(UserText(...) | WorkedMs(...)) | None -> (),
+    Some(_) -> tell(Moved(tab))
+  }
+}
+
+WorkspaceSnapshot _workspace[Calling](ConnectionOver<Http1> desk) {
+  _shown(desk.call(Workspace.workspaceGet, GetRequest, _options))
+}
+
+_probe[Calling, Clock, r](
+  ConnectionOver<Http1> desk,
+  Patience patience,
+  fn[Async, r](Signal) tell
+) {
+  Clock.sleep(patience.quiet)
+  tell(Used(_use(desk, patience)))
+  _probe(desk, patience, tell)
+}
+
+Float _use[Calling](ConnectionOver<Http1> desk, Patience patience) {
+  options = Options(..._options, deadline = Some(patience.answer))
+  answer = desk.call(Status.statusGetStatus, GetStatusRequest, options)
+  answer.status.fold(0.0, (_, status) -> _usedOf(status))
+}
+
+// The fullest of the plan's windows. All of it is used when deskd sends nothing more until a time.
+Float _usedOf(StatusSnapshot status) {
+  status.usage.fold(0.0, (_, usage) ->
+    if usage.sendsStoppedUntil != None {
+      100.0
+    } else {
+      usage.windows.fold(0.0, (most, window) -> most.max(window.utilization * 100.0))
+    }
+  )
+}

@@ -1,0 +1,27 @@
+/// Desk's messages for the tests.
+
+import Desk.V1.Workspace (Project, Tab, WorkspaceSnapshot)
+import Lib.Protobuf (Message, ProtobufError)
+import Std.Map
+
+/// Every field at its default, as deskd leaves it out.
+a blank[Message<a>]() {
+  match try(() -> Protobuf.decode(Empty.empty())) {
+    Ok(message) -> message,
+    Err(error) -> unreachable(Protobuf.errorMessage(error))
+  }
+}
+
+/// A tab of loop's, idle.
+Tab tab(String id, String ticket, String role) {
+  Tab blank = blank()
+  labels = Map.fromArray([("source", "loop"), ("ticket", ticket), ("role", role)])
+  Tab(...blank, id, labels)
+}
+
+/// One project, with these tabs.
+WorkspaceSnapshot workspace(String folder, Array<Tab> tabs) {
+  WorkspaceSnapshot workspace = blank()
+  Project project = blank()
+  WorkspaceSnapshot(...workspace, projects = [Project(...project, id = "project", folder, tabs)])
+}

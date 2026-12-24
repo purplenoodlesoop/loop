@@ -1,0 +1,85 @@
+/// What happened to a ticket, as the board tells it.
+
+import Core.Ticket (Slug, Ticket)
+import Std.Array (Descending)
+import Std.Json (FromJson)
+import Std.String
+
+/// A later event has a larger one.
+type EventId(Int)
+
+type Deed =
+  | Created
+  | Commented(String text)
+  /// Columns that Loop does not know are `None`.
+  | Moved(Option<Slug> from, Option<Slug> to)
+  /// `None` when the ticket was left to nobody.
+  | Assigned(Option<String> to)
+  | Edited(String what)
+  | Other
+
+/// `user` is the name of who did it.
+type Event(EventId id, String user, Bool isByHuman, Deed deed)
+
+/// A ticket read whole.
+type Page(Ticket ticket, String body, Array<Event> events)
+
+Array<Event> newestFirst(Array<Event> events) {
+  events.sort((event) -> Descending(event.id))
+}
+
+EventId last(Page page) {
+  page.events.fold(EventId(0), (last, event) -> last.max(event.id))
+}
+
+/// Since when the ticket is in its column. Any move after it, also there and back, gives another.
+EventId entry(Page page) {
+  page.events.fold(EventId(0), (last, event) -> match event.deed {
+    Created | Moved(...) -> last.max(event.id),
+    else -> last
+  })
+}
+
+type _Wire(
+  EventId id,
+  Option<String> user,
+  Option<String> kind as "user_kind",
+  String sort as "type",
+  String body
+)
+
+instance FromJson<Event> {
+  fromJson(json, options) {
+    _Wire wire = FromJson.fromJson(json, options)
+    Event(
+      id = wire.id,
+      user = wire.user.getOr("somebody"),
+      isByHuman = wire.kind == Some("human"),
+      deed = _deed(wire.sort, wire.body)
+    )
+  }
+}
+
+Deed _deed(String sort, String body) {
+  match sort {
+    "created" -> Created,
+    "comment" -> Commented(text = body),
+    "moved" -> match body.splitOnce(" → ") {
+      Some((from, to)) -> Moved(from = Ticket.columnNamed(from), to = Ticket.columnNamed(to)),
+      None -> Moved(from = None, to = Ticket.columnNamed(body))
+    },
+    "assigned" -> Assigned(to = if body == "" { None } else { Some(body) }),
+    "edited" -> Edited(what = body),
+    else -> Other
+  }
+}
+
+type _Whole(String body, Array<Event> events)
+
+// The board writes the body and the events among the fields of the ticket.
+instance FromJson<Page> {
+  fromJson(json, options) {
+    _Whole whole = FromJson.fromJson(json, options)
+    Page(ticket = FromJson.fromJson(json, options), body = whole.body, events = whole.events)
+  }
+}

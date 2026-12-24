@@ -1,0 +1,88 @@
+/// The messages and methods of `desk/v1/status.proto`, written by protoc-gen-kelp. Do not edit.
+
+import Lib.Protobuf (Described, ProtoFile, Schema)
+import Lib.Rpc (Unary)
+import Google.Protobuf.Timestamp
+
+type LimitStatus =
+  | LimitStatusUnspecified
+  | LimitStatusAllowed
+  | LimitStatusWarning
+  | LimitStatusReached
+  | UnknownLimitStatus(Int32)
+
+type UsageWindow(
+  String kind as "1",
+  String label as "2",
+  Float utilization as "3",
+  Option<Timestamp.Timestamp> resetsAt as "4",
+  LimitStatus status as "5"
+)
+
+instance Described<UsageWindow> {
+  schema() { Schema(name = "desk.v1.UsageWindow", file = protoFile) }
+}
+
+type Usage(
+  Array<UsageWindow> windows as "1",
+  Option<Timestamp.Timestamp> sendsStoppedUntil as "2",
+  Bool known as "3",
+  String plan as "4"
+)
+
+instance Described<Usage> {
+  schema() { Schema(name = "desk.v1.Usage", file = protoFile) }
+}
+
+type SignIn(
+  Bool admitted as "1",
+  String reason as "2",
+  Option<Timestamp.Timestamp> expiresAt as "3",
+  Bool expiringSoon as "4"
+)
+
+instance Described<SignIn> {
+  schema() { Schema(name = "desk.v1.SignIn", file = protoFile) }
+}
+
+type StatusSnapshot(Option<Usage> usage as "1", Option<SignIn> signIn as "2")
+
+instance Described<StatusSnapshot> {
+  schema() { Schema(name = "desk.v1.StatusSnapshot", file = protoFile) }
+}
+
+type GetStatusRequest
+
+instance Described<GetStatusRequest> {
+  schema() { Schema(name = "desk.v1.GetStatusRequest", file = protoFile) }
+}
+
+type GetStatusResponse(Option<StatusSnapshot> status as "1", UInt64 sequence as "2")
+
+instance Described<GetStatusResponse> {
+  schema() { Schema(name = "desk.v1.GetStatusResponse", file = protoFile) }
+}
+
+Unary<GetStatusRequest, GetStatusResponse> statusGetStatus =
+  Unary(path = "/desk.v1.Status/GetStatus")
+
+/// `desk/v1/status.proto` as protoc compiled it, for the JSON form.
+ProtoFile protoFile = ProtoFile(
+  content = """
+    ChRkZXNrL3YxL3N0YXR1cy5wcm90bxIHZGVzay52MRofZ29vZ2xlL3Byb3RvYnVmL3RpbWVzdGFtcC5wcm90byLAAQoL
+    VXNhZ2VXaW5kb3cSEgoEa2luZBgBIAEoCVIEa2luZBIUCgVsYWJlbBgCIAEoCVIFbGFiZWwSIAoLdXRpbGl6YXRpb24Y
+    AyABKAFSC3V0aWxpemF0aW9uEjcKCXJlc2V0c19hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSCHJl
+    c2V0c0F0EiwKBnN0YXR1cxgFIAEoDjIULmRlc2sudjEuTGltaXRTdGF0dXNSBnN0YXR1cyKtAQoFVXNhZ2USLgoHd2lu
+    ZG93cxgBIAMoCzIULmRlc2sudjEuVXNhZ2VXaW5kb3dSB3dpbmRvd3MSSgoTc2VuZHNfc3RvcHBlZF91bnRpbBgCIAEo
+    CzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSEXNlbmRzU3RvcHBlZFVudGlsEhQKBWtub3duGAMgASgIUgVrbm93
+    bhISCgRwbGFuGAQgASgJUgRwbGFuIpwBCgZTaWduSW4SGgoIYWRtaXR0ZWQYASABKAhSCGFkbWl0dGVkEhYKBnJlYXNv
+    bhgCIAEoCVIGcmVhc29uEjkKCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wUglleHBp
+    cmVzQXQSIwoNZXhwaXJpbmdfc29vbhgEIAEoCFIMZXhwaXJpbmdTb29uImAKDlN0YXR1c1NuYXBzaG90EiQKBXVzYWdl
+    GAEgASgLMg4uZGVzay52MS5Vc2FnZVIFdXNhZ2USKAoHc2lnbl9pbhgCIAEoCzIPLmRlc2sudjEuU2lnbkluUgZzaWdu
+    SW4iEgoQR2V0U3RhdHVzUmVxdWVzdCJgChFHZXRTdGF0dXNSZXNwb25zZRIvCgZzdGF0dXMYASABKAsyFy5kZXNrLnYx
+    LlN0YXR1c1NuYXBzaG90UgZzdGF0dXMSGgoIc2VxdWVuY2UYAiABKARSCHNlcXVlbmNlKnkKC0xpbWl0U3RhdHVzEhwK
+    GExJTUlUX1NUQVRVU19VTlNQRUNJRklFRBAAEhgKFExJTUlUX1NUQVRVU19BTExPV0VEEAESGAoUTElNSVRfU1RBVFVT
+    X1dBUk5JTkcQAhIYChRMSU1JVF9TVEFUVVNfUkVBQ0hFRBADYgZwcm90bzM=
+    """,
+  imports = [Timestamp.protoFile]
+)

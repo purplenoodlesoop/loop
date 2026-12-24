@@ -1,0 +1,85 @@
+/// What a session is told when it sits down: the files of `prose`.
+
+import Core.Ticket (Slug, TicketId)
+import Desk.Machines (Agent, Machine)
+import Desk.V1.Tabs (NewAgent, NewClaude, Offscreen, OpenRequest, Placement, What, Where)
+import Lib.Rpc (Address)
+import Std.File (FileError)
+import Std.Map (Map)
+import Std.String
+
+/// What all sessions are told, those in Todo, those in Check, and besides those in an agent that is not
+/// Claude Code.
+type Prose(String session, String todo, String check, String agent)
+
+Prose read[Go, Fail<FileError>](String folder) {
+  file = (String name) -> File.read("${folder}/${name}.md").trim()
+  Prose(
+    session = file("session"),
+    todo = file("todo"),
+    check = file("check"),
+    agent = file("agent")
+  )
+}
+
+/// A new tab: off the owner's screen, with every tool allowed. `model` is that of Claude Code.
+OpenRequest tab(
+  String project,
+  Map<String, String> labels,
+  Machine machine,
+  TicketId ticket,
+  Slug column,
+  Prose prose,
+  String model
+) {
+  role = if column == Ticket.check { prose.check } else { prose.todo }
+  told = "${prose.session}\n\n${role}"
+  (what, runs, effort, instructions) = match machine.agent {
+    None -> (WhatNewClaude(newClaude = NewClaude), model, "", told),
+    Some(agent) -> (
+      WhatNewAgent(newAgent = NewAgent(agentId = agent.id)),
+      agent.model,
+      agent.effort,
+      "${told}\n\n${prose.agent}"
+    )
+  }
+  OpenRequest(
+    projectId = project,
+    what = Some(what),
+    placement = Some(Placement(where = Some(WhereOffscreen(offscreen = Offscreen)))),
+    labels,
+    instructions,
+    model = runs,
+    permissionMode = "bypassPermissions",
+    cwd = machine.projects,
+    prompt = "Ticket ${ticket.format()}.",
+    effort
+  )
+}
+
+/// To a session whose ticket comes back to it.
+String again(TicketId ticket, Slug column) {
+  Slug(name) = column
+  "Ticket ${ticket.format()} is yours again, in `${name}`. Read what is new on it and go on."
+}
+
+aSessionIsToldOfItsRoleAndAnAgentOfItself[Test]() {
+  prose = Prose(session = "All.", todo = "Do.", check = "Check.", agent = "Agent.")
+  kiro = Agent(id = "kiro", model = "sonnet", effort = "high")
+  told = (Slug column, Option<Agent> agent) -> {
+    machine = Machine(deskd = Socket("/d.sock"), projects = "/projects", agent, cap = 1)
+    request = tab("p1", Empty.empty(), machine, TicketId(7), column, prose, "opus")
+    (request.instructions, request.model, request.effort)
+  }
+  Test.assertEqual(("All.\n\nDo.", "opus", ""), told(Ticket.todo, None))
+  Test.assertEqual(("All.\n\nCheck.\n\nAgent.", "sonnet", "high"), told(Ticket.check, Some(kiro)))
+}
+
+everythingThatIsToldIsShort[Test, Go]() {
+  words = (String text) -> text.words().length()
+  counted = try(() -> {
+    prose = read("prose")
+    [prose.session, prose.todo, prose.check, prose.agent].map(words).sum()
+  })
+  Test.assertEqual(Ok(True), counted.map((count) -> count > 0 && count < 700))
+}

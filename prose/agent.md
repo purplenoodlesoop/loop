@@ -1,0 +1,1 @@
+You are not in Claude Code, which makes two things different. A message reaches you only when your turn is over, so read the newest comments before each long step. Nothing wakes you when a command in the background ends, so wait for it in the foreground. When the machine refuses a command, do not get around it: ask the owner.

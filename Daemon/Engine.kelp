@@ -1,0 +1,443 @@
+/// The one task that knows which session works on which ticket. Whatever happens, it looks at the
+/// board and at the machines' tabs, and does what follows from them.
+
+import Core.Event (Page)
+import Core.Return
+import Core.Seats (Manner, Place, Seat, Sight, Step, TabId)
+import Core.Ticket (Slug, Ticket, TicketId, User)
+import Daemon.Board (Board, BoardError, Change, Holder)
+import Daemon.Config (Config)
+import Daemon.Host (Host)
+import Daemon.Journal (Journal)
+import Desk.Briefing (Prose)
+import Desk.Desks (DeskError, Desks, Signal)
+import Desk.Machines (Machine)
+import Desk.Tabs (SeatTab)
+import Desk.V1.Workspace (WorkspaceSnapshot)
+import Std.Array
+import Std.Map (Map)
+import Std.Task
+import Std.Time (Clock)
+
+/// What the engine is told.
+type Input =
+  /// Something happened on the board, or a minute has passed.
+  | Rung
+  | OnMachine(Place place, Signal signal)
+
+/// A machine that can be reached.
+type View(
+  WorkspaceSnapshot workspace,
+  /// Its plan is nearly used up, or a session could not work there.
+  Bool isResting
+)
+
+type Crew(
+  Map<TicketId, Seat> seats,
+  Map<Place, View> machines,
+  /// Tickets whose project names a machine that the host does not have, which is told once.
+  Array<TicketId> nowhere
+)
+
+type Working = [Board, Desks, Host, Journal, Clock, Async, State<Crew>]
+
+Crew empty = Crew(seats = Empty.empty(), machines = Empty.empty(), nowhere = [])
+
+handle[Working](Config config, Prose prose, Input input) {
+  match input {
+    Rung -> _look(config, prose),
+    OnMachine(place, signal) -> if _follow(config, place, signal) { _look(config, prose) }
+  }
+}
+
+// The machines
+
+// Whether there is something to do about it.
+Bool _follow[Working](Config config, Place place, Signal signal) {
+  view = State.get().machines.get(place)
+  match signal {
+    Reached(workspace, used) -> {
+      now = Clock.now()
+      _show(place, workspace, _isUsedUp(config, place, used))
+      crew = State.get()
+      // Nobody saw how those ended that work no longer.
+      _changeSeats(place, (seat) ->
+        Seat(...seat, movedAt = now, isCut = seat.isCut || crew._sight(seat) != Busy)
+      )
+      Journal.write("machine", "${Machines.describe(place)} reached")
+      True
+    },
+    Lost(why) -> {
+      if view != None {
+        State.update((crew) -> Crew(...crew, machines = crew.machines.remove(place)))
+        Journal.write("machine", "${Machines.describe(place)} cannot be reached: ${why}")
+      }
+      False
+    },
+    Listed(workspace) -> {
+      isResting = view.any((one) -> one.isResting)
+      _show(place, workspace, isResting)
+      // A tab that is at work again by now has not ended its turn.
+      if _hasEnded(place) {
+        Desks.workspace(place).toOption().forEach((now) -> _show(place, now, isResting))
+      }
+      _hasEnded(place)
+    },
+    Moved(tab) -> {
+      now = Clock.now()
+      _changeSeats(place, (seat) ->
+        if seat.tab == tab { Seat(...seat, movedAt = now, isCut = False) } else { seat }
+      )
+      False
+    },
+    CutShort(tab) -> {
+      _changeSeats(place, (seat) ->
+        if seat.tab == tab { Seat(...seat, isCut = True) } else { seat }
+      )
+      False
+    },
+    Used(percent) -> {
+      isResting = _isUsedUp(config, place, percent)
+      wasResting = view.any((one) -> one.isResting)
+      _setResting(place, isResting)
+      wasResting && !isResting
+    }
+  }
+}
+
+// An agent takes nothing from the machine's Claude plan.
+Bool _isUsedUp(Config config, Place place, Float used) {
+  isInAgent = config.machines.get(place).any((machine) -> machine.agent != None)
+  used >= config.restAt && !isInAgent
+}
+
+_show[State<Crew>](Place place, WorkspaceSnapshot workspace, Bool isResting) {
+  State.update((crew) ->
+    Crew(...crew, machines = crew.machines.insert(place, View(workspace, isResting)))
+  )
+  tabs = Tabs.all(workspace)
+  _changeSeats(place, (seat) ->
+    Seat(...seat, hasWorked = seat.hasWorked || Tabs.sight(tabs, seat.tab) == Busy)
+  )
+}
+
+Bool _hasEnded[State<Crew>](Place place) {
+  crew = State.get()
+  crew.seats
+    .values()
+    .any((seat) -> seat.place == place && seat.hasWorked && crew._sight(seat) != Busy)
+}
+
+Sight _sight(Crew crew, Seat seat) {
+  match crew.machines.get(seat.place) {
+    Some(view) -> Tabs.sight(Tabs.all(view.workspace), seat.tab),
+    None -> Away
+  }
+}
+
+_changeSeats[State<Crew>](Place place, Seat fn(Seat) change) {
+  State.update((crew) -> Crew(
+    ...crew,
+    seats = crew.seats.map((seat) -> if seat.place == place { change(seat) } else { seat })
+  ))
+}
+
+_setResting[Journal, State<Crew>](Place place, Bool isResting) {
+  with view = State.get().machines.get(place).forEach()
+  if view.isResting != isResting {
+    State.update((crew) ->
+      Crew(...crew, machines = crew.machines.insert(place, View(...view, isResting)))
+    )
+    what = if isResting { "gets nothing new" } else { "gets tickets again" }
+    Journal.write("rest", "${Machines.describe(place)} ${what}")
+  }
+}
+
+// The board
+
+_look[Working](Config config, Prose prose) {
+  read = try(() -> (
+    me = Board.me().orRaise(),
+    resting = Board.tickets(Ticket.you).orRaise() ++ Board.tickets(Ticket.waiting).orRaise(),
+    // What is nearest to done goes first.
+    worked = Board.tickets(Ticket.check).orRaise() ++ Board.tickets(Ticket.todo).orRaise()
+  ))
+  with board = _known(read).forEach()
+  board.resting.forEach(_giveBack)
+  State.get().seats.toArray().forEach(((ticket, seat)) -> _attend(board.me, ticket, seat))
+  _seat(config, prose, board.me, board.worked)
+  _tidy(board.worked ++ board.resting)
+}
+
+// The value, or a line of why the board did not give it.
+Option<a> _known[Journal](Result<BoardError, a> answer) {
+  Journal.tried(answer, "board", Board.errorMessage)
+}
+
+// Whether the board did it.
+Bool _changes[Board, Journal](Ticket ticket, Change change) {
+  why = (BoardError error) -> "#${ticket.id.format()}: ${error.errorMessage()}"
+  Journal.tried(Board.change(ticket, change), "board", why) != None
+}
+
+_giveBack[Board, Journal, Clock](Ticket ticket) {
+  with page = _known(Board.page(ticket.id)).forEach()
+  isDue = if ticket.column == Ticket.you {
+    Return.isAnswered(page)
+  } else {
+    Return.isOver(Return.waits(page.body), Clock.now(), _isDone)
+  }
+  if isDue {
+    to = Return.column(page)
+    if _changes(page.ticket, Change(to = Some(to), holder = Nobody, comment = "")) {
+      Slug(name) = to
+      Journal.write("back", "#${ticket.id.format()} to ${name}")
+    }
+  }
+}
+
+// One that was deleted holds nothing up.
+Bool _isDone[Board, Journal](TicketId ticket) {
+  match Board.page(ticket) {
+    Err(Declined(status = 404, ...)) -> True,
+    else answer -> _known(answer).any((page) -> page.ticket.column == Ticket.done)
+  }
+}
+
+// The sessions
+
+_attend[Working](User me, TicketId ticket, Seat seat) {
+  match Board.page(ticket) {
+    // It was deleted.
+    Err(Declined(status = 404, ...)) -> _stop(ticket, seat),
+    else answer -> _known(answer).forEach((page) ->
+      _step(me, ticket, seat, page, seat.next(me, page, State.get()._sight(seat), Clock.now()))
+    )
+  }
+}
+
+_step[Working](User me, TicketId ticket, Seat seat, Page page, Step step) {
+  match step {
+    GoesOn(same) -> _keep(ticket, same),
+    // What does not reach it is said again at the next look.
+    Hears(seat = after, manner, text) ->
+      if _isAsked(seat, "say", Desks.say(seat.place, seat.tab, manner, text)) {
+        _keep(ticket, after)
+        if after.heard != seat.heard { _label(seat, Tabs.hasHeard(after.heard)) }
+      },
+    Leaves -> _drop(ticket),
+    IsStopped -> _stop(ticket, seat),
+    IsGivenUp(isToBlame) -> {
+      _stop(ticket, seat)
+      _label(seat, Tabs.givenUp)
+      nobody = Change(to = None, holder = Nobody, comment = "")
+      _ = _changes(page.ticket, if !isToBlame {
+        nobody
+      } else if Seats.isLetGoAgain(me, page) {
+        Change(...nobody, to = Some(Ticket.you), comment = Seats.asksOwner(seat.column))
+      } else {
+        Change(...nobody, comment = Seats.letGo)
+      })
+      // Whatever stopped it may stop the next one too.
+      _setResting(seat.place, True)
+    }
+  }
+}
+
+_keep[State<Crew>](TicketId ticket, Seat seat) {
+  State.update((crew) -> Crew(...crew, seats = crew.seats.insert(ticket, seat)))
+}
+
+_drop[State<Crew>](TicketId ticket) {
+  State.update((crew) -> Crew(...crew, seats = crew.seats.remove(ticket)))
+}
+
+// Beside the rest, since deskd answers when the turn has ended.
+_stop[Desks, Journal, Async, State<Crew>](TicketId ticket, Seat seat) {
+  _drop(ticket)
+  Journal.write("stop", "#${ticket.format()}")
+  Task.start(() -> { _ = _isAsked(seat, "stop", Desks.interrupt(seat.place, seat.tab)) })
+}
+
+_label[Desks, Journal](Seat seat, Map<String, String> labels) {
+  _ = _isAsked(seat, "label", Desks.label(seat.place, seat.tab, labels))
+}
+
+Bool _isAsked[Journal](Seat seat, String kind, Result<DeskError, ()> answer) {
+  TabId(tab) = seat.tab
+  Journal.tried(answer, kind, (error) -> "${tab}: ${error.errorMessage()}") != None
+}
+
+// Sitting down
+
+_seat[Working](Config config, Prose prose, User me, Array<Ticket> worked) {
+  placed = _placed(config, worked)
+  held = placed.filter(((ticket, _)) -> ticket.isHeldBy(me))
+  held.forEach(((ticket, place)) -> _takeUp(config, prose, ticket, place))
+  taking = State.get().machines.filter((_, view) -> !view.isResting)
+  room = Map.fromArray(
+    config.machines
+      .toArray()
+      .filterMap(((place, machine)) ->
+        if taking.contains(place) {
+          Some((place, machine.cap - held.count(((_, at)) -> at == place)))
+        } else {
+          None
+        }
+      )
+  )
+  waiting = placed.filter(((ticket, _)) -> ticket.holder == None)
+  Seats.seated(waiting, room).forEach((ticket) ->
+    if _changes(ticket, Change(to = None, holder = Loop, comment = "")) {
+      _sitDown(config, prose, Ticket(...ticket, holder = Some(me.id)))
+    }
+  )
+}
+
+Place _placeOf[Host](Ticket ticket) {
+  Machines.placeOf(ticket.projects.get(0).flatMap((project) -> Host.machineOf(project)))
+}
+
+// Each with its machine, without those whose machine the host does not have.
+Array<(Ticket, Place)> _placed[Working](Config config, Array<Ticket> tickets) {
+  all = tickets.map((ticket) -> (ticket, _placeOf(ticket)))
+  isKnown = (Place place) -> config.machines.contains(place)
+  lost = all.filter(((_, place)) -> !isKnown(place))
+  told = State.get().nowhere
+  lost.forEach(((ticket, place)) ->
+    if !told.contains(ticket.id) {
+      Journal.write(
+        "wait",
+        "#${ticket.id.format()}: the host has no machine ${Machines.describe(place)}"
+      )
+    }
+  )
+  nowhere = lost.map(((ticket, _)) -> ticket.id)
+  State.update((crew) -> Crew(...crew, nowhere))
+  all.filter(((_, place)) -> isKnown(place))
+}
+
+// A ticket in Loop's hands without a session that Loop knows of: after a restart, or handed over so.
+// Its tab goes on when there is one, and as long as the machine is away nobody can say.
+_takeUp[Working](Config config, Prose prose, Ticket ticket, Place place) {
+  crew = State.get()
+  if !crew.seats.contains(ticket.id) {
+    with view = crew.machines.get(place).forEach()
+    match Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column) {
+      Some(tab) -> _goOn(ticket, place, tab),
+      None -> if !view.isResting { _sitDown(config, prose, ticket) }
+    }
+  }
+}
+
+_goOn[Working](Ticket ticket, Place place, SeatTab tab) {
+  with page = _known(Board.page(ticket.id)).forEach()
+  _keep(
+    ticket.id,
+    Seat(
+      place,
+      tab = tab.id,
+      column = ticket.column,
+      hasWorked = True,
+      isCut = False,
+      isReminded = False,
+      movedAt = Clock.now(),
+      heard = tab.heard.getOr(page.last())
+    )
+  )
+  TabId(id) = tab.id
+  Journal.write("seat", "#${ticket.id.format()} goes on in ${id}")
+}
+
+_sitDown[Working](Config config, Prose prose, Ticket ticket) {
+  number = ticket.id.format()
+  place = _placeOf(ticket)
+  with page = _known(Board.page(ticket.id)).forEach()
+  heard = page.last()
+  opened = try(() ->
+    _tab(config, prose, ticket, place, Tabs.labels(config.link, ticket.id, ticket.column, heard))
+  )
+  match opened {
+    Ok(tab) -> {
+      _keep(
+        ticket.id,
+        Seat(
+          place,
+          tab,
+          column = ticket.column,
+          hasWorked = False,
+          isCut = False,
+          isReminded = False,
+          movedAt = Clock.now(),
+          heard
+        )
+      )
+      (TabId(id), Slug(column)) = (tab, ticket.column)
+      Journal.write("seat", "#${number} ${column} in ${id}")
+    },
+    Err(error) -> {
+      Journal.write("seat", "#${number}: ${error.errorMessage()}")
+      _ = _changes(ticket, Change(to = None, holder = Nobody, comment = ""))
+      _setResting(place, True)
+    }
+  }
+}
+
+// The one that had the ticket before in this column, or a new one.
+TabId _tab[Working, Fail<DeskError>](
+  Config config,
+  Prose prose,
+  Ticket ticket,
+  Place place,
+  Map<String, String> labels
+) {
+  machine = config.machines.get(place).orFail(Unreached("no such machine"))
+  view = State.get().machines.get(place).orFail(Unreached("away"))
+  before = Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column)
+  continued = before.flatMap((tab) -> {
+    said = Desks.label(place, tab.id, labels).flatMap((_) ->
+      Desks.say(place, tab.id, AsANewTurn, Briefing.again(ticket.id, ticket.column))
+    )
+    Journal.tried(said, "seat", Desks.errorMessage).map((_) -> tab.id)
+  })
+  match continued {
+    Some(tab) -> tab,
+    None -> {
+      project = _project(place, machine, view.workspace, ticket)
+      orRaise(Desks.open(
+        place,
+        Briefing.tab(project, labels, machine, ticket.id, ticket.column, prose, config.model)
+      ))
+    }
+  }
+}
+
+// Desk's project for the ticket's. One that is not cloned there yet is kept under the folder of all.
+String _project[Desks, Fail<DeskError>](
+  Place place,
+  Machine machine,
+  WorkspaceSnapshot workspace,
+  Ticket ticket
+) {
+  // Adding one that is there would put it on the owner's screen.
+  listed = (String folder) -> match workspace.projects.find((project) -> project.folder == folder) {
+    Some(project) -> Ok(project.id),
+    None -> Desks.addProject(place, folder)
+  }
+  own = match ticket.projects.get(0) {
+    Some(Ticket.Project(name)) -> listed("${machine.projects}/${name}"),
+    None -> listed(machine.projects)
+  }
+  orRaise(match own {
+    Err(Denied(_)) -> listed(machine.projects),
+    else answer -> answer
+  })
+}
+
+_tidy[Desks, Journal, State<Crew>](Array<Ticket> open) {
+  State.get().machines
+    .toArray()
+    .forEach(((place, view)) -> Tabs.finished(Tabs.all(view.workspace), open).forEach((tab) -> {
+      _ = Journal.tried(Desks.label(place, tab, Tabs.hidden), "label", Desks.errorMessage)
+    }))
+}

@@ -1,0 +1,108 @@
+/// The messages and methods of `desk/v1/events.proto`, written by protoc-gen-kelp. Do not edit.
+
+import Lib.Protobuf (Described, ProtoFile, Schema)
+import Lib.Rpc (Streaming)
+import Std.Bytes (Bytes)
+import Desk.V1.Claude
+import Desk.V1.Status
+import Desk.V1.Workspace
+
+type SubscribeRequest(UInt64 afterSequence as "1")
+
+instance Described<SubscribeRequest> {
+  schema() { Schema(name = "desk.v1.SubscribeRequest", file = protoFile) }
+}
+
+type SubscribeResponse(Option<Event> event as "1")
+
+instance Described<SubscribeResponse> {
+  schema() { Schema(name = "desk.v1.SubscribeResponse", file = protoFile) }
+}
+
+type TextDelta(String tabId as "1", String itemId as "2", String text as "3")
+
+instance Described<TextDelta> {
+  schema() { Schema(name = "desk.v1.TextDelta", file = protoFile) }
+}
+
+type ItemChanged(String tabId as "1", Option<Claude.Item> item as "2")
+
+instance Described<ItemChanged> {
+  schema() { Schema(name = "desk.v1.ItemChanged", file = protoFile) }
+}
+
+type ShellOutput(String tabId as "1", Bytes data as "2")
+
+instance Described<ShellOutput> {
+  schema() { Schema(name = "desk.v1.ShellOutput", file = protoFile) }
+}
+
+type ShellExited(String tabId as "1", Int32 exitCode as "2")
+
+instance Described<ShellExited> {
+  schema() { Schema(name = "desk.v1.ShellExited", file = protoFile) }
+}
+
+type Notify(String tabId as "1", String title as "2", String body as "3")
+
+instance Described<Notify> {
+  schema() { Schema(name = "desk.v1.Notify", file = protoFile) }
+}
+
+type HistoryReset(String tabId as "1")
+
+instance Described<HistoryReset> {
+  schema() { Schema(name = "desk.v1.HistoryReset", file = protoFile) }
+}
+
+type Resync
+
+instance Described<Resync> {
+  schema() { Schema(name = "desk.v1.Resync", file = protoFile) }
+}
+
+type Kind =
+  | Workspace(Workspace.WorkspaceSnapshot workspace as "2")
+  | ClaudeState(Claude.ClaudeTabState claudeState as "3")
+  | Item(ItemChanged item as "4")
+  | KindTextDelta(TextDelta textDelta as "5")
+  | KindShellOutput(ShellOutput shellOutput as "6")
+  | KindShellExited(ShellExited shellExited as "7")
+  | Status(Status.StatusSnapshot status as "8")
+  | KindNotify(Notify notify as "9")
+  | KindHistoryReset(HistoryReset historyReset as "10")
+  | KindResync(Resync resync as "11")
+
+type Event(UInt64 sequence as "1", Option<Kind> kind)
+
+instance Described<Event> {
+  schema() { Schema(name = "desk.v1.Event", file = protoFile) }
+}
+
+Streaming<SubscribeRequest, SubscribeResponse> eventsSubscribe =
+  Streaming(path = "/desk.v1.Events/Subscribe")
+
+/// `desk/v1/events.proto` as protoc compiled it, for the JSON form.
+ProtoFile protoFile = ProtoFile(
+  content = """
+    ChRkZXNrL3YxL2V2ZW50cy5wcm90bxIHZGVzay52MRoUZGVzay92MS9jbGF1ZGUucHJvdG8aFGRlc2svdjEvc3RhdHVz
+    LnByb3RvGhdkZXNrL3YxL3dvcmtzcGFjZS5wcm90byI5ChBTdWJzY3JpYmVSZXF1ZXN0EiUKDmFmdGVyX3NlcXVlbmNl
+    GAEgASgEUg1hZnRlclNlcXVlbmNlIjkKEVN1YnNjcmliZVJlc3BvbnNlEiQKBWV2ZW50GAEgASgLMg4uZGVzay52MS5F
+    dmVudFIFZXZlbnQiTwoJVGV4dERlbHRhEhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSFwoHaXRlbV9pZBgCIAEoCVIGaXRl
+    bUlkEhIKBHRleHQYAyABKAlSBHRleHQiRwoLSXRlbUNoYW5nZWQSFQoGdGFiX2lkGAEgASgJUgV0YWJJZBIhCgRpdGVt
+    GAIgASgLMg0uZGVzay52MS5JdGVtUgRpdGVtIjgKC1NoZWxsT3V0cHV0EhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSEgoE
+    ZGF0YRgCIAEoDFIEZGF0YSJBCgtTaGVsbEV4aXRlZBIVCgZ0YWJfaWQYASABKAlSBXRhYklkEhsKCWV4aXRfY29kZRgC
+    IAEoBVIIZXhpdENvZGUiSQoGTm90aWZ5EhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSFAoFdGl0bGUYAiABKAlSBXRpdGxl
+    EhIKBGJvZHkYAyABKAlSBGJvZHkiJQoMSGlzdG9yeVJlc2V0EhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQiCAoGUmVzeW5j
+    IsMECgVFdmVudBIaCghzZXF1ZW5jZRgBIAEoBFIIc2VxdWVuY2USOgoJd29ya3NwYWNlGAIgASgLMhouZGVzay52MS5X
+    b3Jrc3BhY2VTbmFwc2hvdEgAUgl3b3Jrc3BhY2USPAoMY2xhdWRlX3N0YXRlGAMgASgLMhcuZGVzay52MS5DbGF1ZGVU
+    YWJTdGF0ZUgAUgtjbGF1ZGVTdGF0ZRIqCgRpdGVtGAQgASgLMhQuZGVzay52MS5JdGVtQ2hhbmdlZEgAUgRpdGVtEjMK
+    CnRleHRfZGVsdGEYBSABKAsyEi5kZXNrLnYxLlRleHREZWx0YUgAUgl0ZXh0RGVsdGESOQoMc2hlbGxfb3V0cHV0GAYg
+    ASgLMhQuZGVzay52MS5TaGVsbE91dHB1dEgAUgtzaGVsbE91dHB1dBI5CgxzaGVsbF9leGl0ZWQYByABKAsyFC5kZXNr
+    LnYxLlNoZWxsRXhpdGVkSABSC3NoZWxsRXhpdGVkEjEKBnN0YXR1cxgIIAEoCzIXLmRlc2sudjEuU3RhdHVzU25hcHNo
+    b3RIAFIGc3RhdHVzEikKBm5vdGlmeRgJIAEoCzIPLmRlc2sudjEuTm90aWZ5SABSBm5vdGlmeRI8Cg1oaXN0b3J5X3Jl
+    c2V0GAogASgLMhUuZGVzay52MS5IaXN0b3J5UmVzZXRIAFIMaGlzdG9yeVJlc2V0EikKBnJlc3luYxgLIAEoCzIPLmRl
+    c2sudjEuUmVzeW5jSABSBnJlc3luY0IGCgRraW5kYgZwcm90bzM=
+    """,
+  imports = [Claude.protoFile, Status.protoFile, Workspace.protoFile]
+)

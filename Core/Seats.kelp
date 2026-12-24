@@ -1,0 +1,161 @@
+/// The sessions that work tickets, and what is done with each as its ticket and its tab change.
+///
+/// The ticket on the board decides, never what a session said: a session has its ticket as long as
+/// Loop's user holds it in the column where the session got it.
+
+import Core.Event (Deed, Event, EventId, Page)
+import Core.Ticket (Slug, Ticket, User)
+import Std.Array
+import Std.Map (Map)
+import Std.String
+import Std.Time (Duration, Instant)
+
+/// The machine that Loop runs on, or one that the host names.
+type Place = Here | There(String)
+
+/// Desk's name for the tab that a session runs in.
+type TabId(String)
+
+type Seat(
+  Place place,
+  TabId tab,
+  Slug column,
+  /// Its tab was seen at work since a message last began a turn there.
+  Bool hasWorked,
+  /// The last that was heard of it is that something cut it short: an error, a limit, a stop.
+  Bool isCut,
+  /// Told once more that the ticket is still in its hands.
+  Bool isReminded,
+  /// When the session last did something.
+  Instant movedAt,
+  /// What others did up to here has reached the session.
+  EventId heard
+)
+
+/// A session that does nothing for longer is given up.
+Duration patience = Time.hours(1)
+
+/// What is seen of a session's tab.
+type Sight =
+  /// Its machine cannot be reached.
+  | Away
+  | Busy
+  | Idle
+  /// Somebody closed it.
+  | Closed
+
+type Step =
+  | GoesOn(Seat)
+  /// `seat` is what it is once the text has reached the session.
+  | Hears(Seat seat, Manner manner, String text)
+  /// The session handed its ticket on.
+  | Leaves
+  /// Somebody took the ticket away.
+  | IsStopped
+  /// It ended or stands still with the ticket in hand. It is to blame when it ran, and nothing cut it
+  /// short.
+  | IsGivenUp(Bool isToBlame)
+
+type Manner = IntoTheTurn | AsANewTurn
+
+String reminder =
+  "The ticket is still yours, so it is not finished. Go on with it, or hand it on: to `check`, " ++
+  "`done`, `you` or `waiting`, unassigned. If your turn ends again before that, another session " ++
+  "takes over."
+
+Step next(Seat seat, User me, Page page, Sight sight, Instant now) {
+  others = page.events.filter((event) -> event.id > seat.heard && event.user != me.name)
+  isIts = page.ticket.isHeldBy(me) && page.ticket.column == seat.column
+  quietSince = seat.movedAt.max(page.ticket.updatedAt)
+  hasEnded = seat.hasWorked && sight != Busy
+  givenUp = IsGivenUp(isToBlame = seat.hasWorked && !seat.isCut && sight != Closed)
+  heard = Seat(...seat, heard = page.last(), isReminded = False)
+  if !isIts {
+    if !seat._isTakenAway(me, page) {
+      Leaves
+    } else if sight == Away {
+      // It is stopped when its machine is back.
+      GoesOn(seat)
+    } else {
+      IsStopped
+    }
+  } else if sight == Away {
+    GoesOn(seat)
+  } else if hasEnded && sight == Closed || quietSince.elapsed(now) > patience {
+    givenUp
+  } else if others != [] {
+    lines = String.join(others.map(_line), "\n\n")
+    text = "New on ticket ${page.ticket.id.format()}:\n\n${lines}"
+    if sight == Busy {
+      Hears(seat = heard, manner = IntoTheTurn, text)
+    } else {
+      Hears(seat = Seat(...heard, hasWorked = False), manner = AsANewTurn, text)
+    }
+  } else if !hasEnded {
+    GoesOn(seat)
+  } else if seat.isReminded {
+    givenUp
+  } else {
+    reminded = Seat(...seat, hasWorked = False, isReminded = True)
+    Hears(seat = reminded, manner = AsANewTurn, text = reminder)
+  }
+}
+
+// Whether the last who moved or assigned it was somebody else than the session.
+Bool _isTakenAway(Seat seat, User me, Page page) {
+  since = Event.newestFirst(page.events).filter((event) -> event.id > seat.heard)
+  last = since.find((event) -> match event.deed {
+    Moved(...) | Assigned(...) -> True,
+    else -> False
+  })
+  last.any((event) -> event.user != me.name)
+}
+
+/// On a ticket whose session is to blame. The next one that is reads it there.
+String letGo =
+  "The session on this ticket stopped without handing it on. A new one takes it from here."
+
+/// Whether the session before let the ticket go too, with nobody else on the ticket and no move of it
+/// since.
+Bool isLetGoAgain(User me, Page page) {
+  isBreak = (Event event) -> match event.deed {
+    Moved(...) -> True,
+    else -> event.user != me.name
+  }
+  newest = Event.newestFirst(page.events)
+  since = newest.findIndex(isBreak).getOr(newest.length())
+  newest.slice(0, since).any((event) -> event.deed == Commented(text = letGo))
+}
+
+/// To the owner, after two of them.
+String asksOwner(Slug column) {
+  Slug(name) = column
+  "**Shall another session try this?** Two in a row stopped, or stood still for an hour, without " ++
+    "handing it on, so I open no more by myself. What they wrote is above, and what they did is in " ++
+    "the ticket's worktree and branch.\n\nA comment here sends it back to `${name}` for another try. " ++
+    "Say what should be different, or just \"again\"."
+}
+
+String _line(Event event) {
+  what = match event.deed {
+    Commented(text) -> "wrote: ${text}",
+    Moved(...) -> "moved it",
+    Assigned(...) -> "assigned it",
+    Edited(what = text) -> "edited: ${text}",
+    Created | Other -> "changed it"
+  }
+  "${event.user} ${what}"
+}
+
+/// The tickets that get a session now: urgent ones first, then as they come. `room` is how many each
+/// machine still takes, and one that is not there takes none.
+Array<Ticket> seated(Array<(Ticket, Place)> tickets, Map<Place, Int> room) {
+  urgentFirst = tickets.sort(((ticket, _)) -> !ticket.isUrgent())
+  (chosen, _) = urgentFirst.fold(([], room), ((chosen, left), (ticket, place)) ->
+    match left.get(place) {
+      Some(free) if free > 0 -> (chosen ++ [ticket], left.insert(place, free - 1)),
+      else -> (chosen, left)
+    }
+  )
+  chosen
+}

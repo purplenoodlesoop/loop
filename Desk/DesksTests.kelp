@@ -1,0 +1,264 @@
+// The client against a server that answers as deskd does, over a socket.
+
+import Core.Seats (Manner, Place, TabId)
+import Desk.Desks (DeskError, Desks, Patience, Signal)
+import Desk.Machines (Machine)
+import Desk.Samples
+import Desk.V1.Claude as Claude (Content, Priority, TurnState)
+import Desk.V1.Events as Events (Event, ItemChanged, Kind, Resync, SubscribeResponse)
+import Desk.V1.Status as Status (GetStatusResponse, StatusSnapshot, Usage, UsageWindow)
+import Desk.V1.Tabs as Wire
+import Desk.V1.Workspace as Workspace (Activity, AddProjectResponse, GetResponse, Tab, WorkspaceSnapshot)
+import Google.Protobuf.Timestamp (Timestamp)
+import Lib.Rpc (Address, Calling, RpcError, Status)
+import Lib.Rpc.Server (Listen, Route)
+import Lib.Unix (Callers)
+import Std.Array
+import Std.Chan (Chan)
+import Std.File (FileError)
+import Std.Map (Map)
+import Std.Task
+import Std.Time (Clock)
+
+// What the server was asked.
+type _Asked =
+  | Added(String folder)
+  | Opened(Wire.OpenRequest)
+  | Labelled(String tab, Map<String, String> labels)
+  | Said(String tab, Priority priority, String text)
+  | Interrupted(String tab)
+  | Subscribed(UInt64 after)
+
+Array<Route<r>> _calls(Chan<_Asked> asked) {
+  [
+    Server.unary(Workspace.workspaceAddProject, (_, request) -> {
+      asked.send(Added(folder = request.folder))
+      if request.folder == "/nowhere" {
+        fail(RpcError(status = InvalidArgument, message = "The folder does not exist"))
+      }
+      AddProjectResponse(projectId = "p1")
+    }),
+    Server.unary(Wire.tabsOpen, (_, request) -> {
+      asked.send(Opened(request))
+      Wire.OpenResponse(tabId = "new")
+    }),
+    Server.unary(Wire.tabsSetLabels, (_, request) -> {
+      asked.send(Labelled(tab = request.tabId, labels = request.labels))
+      Wire.SetLabelsResponse
+    }),
+    Server.unary(Claude.claudeSend, (_, request) -> {
+      asked.send(Said(tab = request.tabId, priority = request.priority, text = request.text))
+      Claude.SendResponse(queuedId = "q")
+    }),
+    Server.unary(Claude.claudeInterrupt, (_, request) -> {
+      asked.send(Interrupted(tab = request.tabId))
+      Claude.InterruptResponse
+    })
+  ]
+}
+
+// Runs the action beside a server on a socket.
+a _served[Go, Async, r](
+  Array<Route<r>> routes,
+  a fn[Go, Async, Fail<RpcError>, r](Address) action
+) {
+  Result<FileError, Result<RpcError, a>> served = try(() -> {
+    with folder = File.temporary()
+    listen = UnixSocket(path = "${folder}/deskd-http.sock", callers = OwnUser)
+    try(() -> Server.serve(listen, Server.usual, routes, action))
+  })
+  match served {
+    Ok(Ok(result)) -> result,
+    Ok(Err(error)) -> unreachable(error.errorMessage()),
+    Err(error) -> unreachable(error.errorMessage())
+  }
+}
+
+Map<Place, Machine> _here(Address deskd) {
+  Map.fromArray([(Here, Machine(deskd, projects = "/projects", agent = None, cap = 1))])
+}
+
+eachRequestReachesItsMethod[Test, Go, Async]() {
+  asked = Chan.make(10)
+  Wire.OpenRequest blank = Samples.blank()
+  request = Wire.OpenRequest(...blank, projectId = "p1", prompt = "Ticket 7.")
+  labels = Map.fromArray([("hidden", "true")])
+  with address = _served(_calls(asked))
+  with Desks.run(_here(address))
+  Test.assertEqual(Ok("p1"), Desks.addProject(Here, "/projects/smoke"))
+  Test.assertEqual(Ok(TabId("new")), Desks.open(Here, request))
+  Test.assertEqual(Ok(()), Desks.label(Here, TabId("t"), labels))
+  Test.assertEqual(Ok(()), Desks.say(Here, TabId("t"), IntoTheTurn, "now"))
+  Test.assertEqual(Ok(()), Desks.say(Here, TabId("t"), AsANewTurn, "next"))
+  Test.assertEqual(Ok(()), Desks.interrupt(Here, TabId("t")))
+  asked.close()
+  Test.assertEqual(
+    [
+      Added(folder = "/projects/smoke"),
+      Opened(request),
+      Labelled(tab = "t", labels),
+      Said(tab = "t", priority = PriorityNow, text = "now"),
+      Said(tab = "t", priority = PriorityNext, text = "next"),
+      Interrupted(tab = "t")
+    ],
+    _taken(asked)
+  )
+}
+
+Array<a> _taken[Async](Chan<a> channel) {
+  (_, all) = runState([], () -> channel.forEach((one) -> State.update((before) -> before ++ [one])))
+  all
+}
+
+aRefusalSaysWhatAndWhy[Test, Go, Async]() {
+  with address = _served(_calls(Chan.make(1)))
+  with Desks.run(_here(address))
+  Test.assertEqual(
+    Err(Denied("invalid argument: The folder does not exist")),
+    Desks.addProject(Here, "/nowhere")
+  )
+}
+
+noDeskdIsUnreached[Test, Go, Async]() {
+  with Desks.run(_here(Socket("/nowhere/deskd-http.sock")))
+  isUnreached = (Result<DeskError, ()> answer) -> match answer {
+    Err(Unreached(_)) -> True,
+    else -> False
+  }
+  Test.assert(isUnreached(Desks.interrupt(Here, TabId("t"))))
+}
+
+// Following
+
+Event _event(UInt64 sequence, Kind kind) {
+  Event(sequence, kind = Some(kind))
+}
+
+// Loop's tab, at work or not.
+WorkspaceSnapshot _tabs(Activity activity) {
+  Samples.workspace("/projects/x", [Tab(...Samples.tab("t", "7", "todo"), activity)])
+}
+
+Event _listed(UInt64 sequence, Activity activity) {
+  _event(sequence, Events.Workspace(workspace = _tabs(activity)))
+}
+
+Event _item(UInt64 sequence, Content content) {
+  Claude.Item blank = Samples.blank()
+  item = Claude.Item(...blank, content = Some(content))
+  _event(sequence, Item(item = ItemChanged(tabId = "t", item = Some(item))))
+}
+
+Event _missed(UInt64 sequence) {
+  _event(sequence, KindResync(resync = Resync))
+}
+
+// A deskd whose stream has these events, in turn for each time that it is asked, and then does what
+// `after` does. Its plan is used to a quarter, and its tab works.
+Array<Route<r>> _telling(Chan<Array<Event>> streams, Chan<_Asked> asked, fn[Calling]() after) {
+  Usage usage = Samples.blank()
+  UsageWindow window = Samples.blank()
+  windows = [0.1, 0.25].map((utilization) -> UsageWindow(...window, utilization))
+  [
+    Server.streaming(Events.eventsSubscribe, (_, request, send) -> {
+      asked.send(Subscribed(after = request.afterSequence))
+      events = streams.receive().getOr([])
+      events.forEach((event) -> send(SubscribeResponse(event = Some(event))))
+      after()
+    }),
+    Server.unary(Status.statusGetStatus, (_, _) -> GetStatusResponse(
+      status = Some(StatusSnapshot(usage = Some(Usage(...usage, windows)), signIn = None)),
+      sequence = 0
+    )),
+    Server.unary(Workspace.workspaceGet, (_, _) ->
+      GetResponse(workspace = Some(_tabs(ActivityWorking)), sequence = 0)
+    )
+  ]
+}
+
+// The first signals of a deskd that is followed.
+Array<Signal> _signals[Go, Async](Int count, Address address, Patience patience) {
+  signals = Chan.make(100)
+  Task.race(
+    () -> {
+      with Time.runClock()
+      Desks.follow(address, patience, (signal) -> signals.send(signal))
+      []
+    },
+    () -> Array.range(0, count).flatMap((_) -> match signals.receive() {
+      Some(signal) -> [signal],
+      None -> []
+    })
+  )
+}
+
+Signal _stands = Reached(workspace = _tabs(ActivityWorking), used = 25.0)
+
+aMachineTellsWhatHappensOnItsTabs[Test, Go, Async]() {
+  streams = Chan.make(2)
+  Claude.ClaudeTabState blank = Samples.blank()
+  state = Claude.ClaudeTabState(...blank, tabId = "t")
+  Usage usage = Samples.blank()
+  stopped = Usage(...usage, sendsStoppedUntil = Some(Timestamp(seconds = 1, nanos = 0)))
+  status = StatusSnapshot(usage = Some(stopped), signIn = None)
+  streams.send([
+    _missed(40),
+    _item(41, AssistantText(assistantText = "I look.")),
+    _item(41, UserText(userText = "Go on.")),
+    _item(41, Notice(notice = "The turn failed: overloaded")),
+    _event(41, ClaudeState(claudeState = Claude.ClaudeTabState(...state, turn = TurnStateFailed))),
+    _listed(42, ActivityIdle),
+    _event(43, Events.Status(status)),
+    _missed(44)
+  ])
+  with address = _served(_telling(streams, Chan.make(2), () -> Task.forever()))
+  Test.assertEqual(
+    [
+      _stands,
+      Moved(TabId("t")),
+      CutShort(TabId("t")),
+      CutShort(TabId("t")),
+      Listed(_tabs(ActivityIdle)),
+      Used(100.0),
+      Listed(_tabs(ActivityWorking))
+    ],
+    _signals(7, address, Desks.usual)
+  )
+}
+
+afterALossTheLastEventIsAskedForAgain[Test, Go, Async]() {
+  streams = Chan.make(2)
+  asked = Chan.make(2)
+  streams.send([_missed(40), _listed(41, ActivityIdle)])
+  streams.send([_listed(41, ActivityIdle)])
+  with address = _served(_telling(streams, asked, () -> ()))
+  Test.assertEqual(
+    [_stands, Listed(_tabs(ActivityIdle)), Lost(why = "the event stream ended"), _stands],
+    _signals(4, address, Desks.usual)
+  )
+  Test.assertEqual(
+    (Some(Subscribed(after = 0)), Some(Subscribed(after = 40))),
+    (asked.receive(), asked.receive())
+  )
+}
+
+aStreamThatFailsSaysWhy[Test, Go, Async]() {
+  failing = Server.streaming(Events.eventsSubscribe, (_, _, _) ->
+    fail(RpcError(status = Internal, message = "bye"))
+  )
+  with address = _served([failing])
+  Test.assertEqual([Lost(why = "deskd refused: internal: bye")], _signals(1, address, Desks.usual))
+}
+
+aMachineThatFellAsleepIsLost[Test, Go, Async]() {
+  asleep = [
+    Server.streaming(Events.eventsSubscribe, (_, _, _) -> Task.forever()),
+    Server.unary(Status.statusGetStatus, (_, _) -> Task.forever())
+  ]
+  with address = _served(asleep)
+  patience = Patience(quiet = Time.milliseconds(10), answer = Time.milliseconds(50))
+  Test.assertEqual(
+    [Lost(why = "deskd unreachable: no answer within 50ms")],
+    _signals(1, address, patience)
+  )
+}

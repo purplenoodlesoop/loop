@@ -1,0 +1,72 @@
+/// What the host tells Loop, in variables of the environment.
+
+import Core.Seats (Place)
+import Desk.Machines (Machine)
+import Lib.Rpc (Address)
+import Lib.Url (Url)
+import Std.Float
+import Std.Int
+import Std.Map (Map)
+import Std.Process
+
+type Config(
+  Url board,
+  /// The file with the key of Loop's user on the board.
+  String keyFile,
+  /// The board as the owner opens it, for the links on tabs.
+  String link,
+  /// The folder of what sessions are told.
+  String prose,
+  /// The clone of the skills, when the host has any.
+  Option<String> skills,
+  /// The folder of the projects' clones here.
+  String projects,
+  /// The model of the sessions in Claude Code.
+  String model,
+  Map<Place, Machine> machines,
+  /// The use of its plan, in percent, at which a machine gets nothing new.
+  Float restAt
+)
+
+type ConfigError = Missing(String variable) | Unread(String variable, String why)
+
+String errorMessage(ConfigError error) {
+  match error {
+    Missing(variable) -> "${variable} is not set",
+    Unread(variable, why) -> "${variable}: ${why}"
+  }
+}
+
+Config read[Go, Fail<ConfigError>]() {
+  projects = _text("LOOP_PROJECTS")
+  here = Machine(
+    deskd = Socket(_text("LOOP_DESKD")),
+    projects,
+    agent = None,
+    cap = _parsed("LOOP_CAP", Int.parse)
+  )
+  others = _text("LOOP_MACHINES")
+  Config(
+    board = _parsed("LOOP_BOARD_URL", Url.parse),
+    keyFile = _text("LOOP_BOARD_KEY_FILE"),
+    link = _text("LOOP_BOARD_LINK"),
+    prose = _text("LOOP_PROSE"),
+    skills = Process.variable("LOOP_SKILLS"),
+    projects,
+    model = _text("LOOP_MODEL"),
+    machines = mapError(
+      (Machines.Unread error) -> Unread(variable = "LOOP_MACHINES", why = error.errorMessage()),
+      () -> here.parse(others)
+    ),
+    restAt = _parsed("LOOP_REST_PERCENT", Float.parse)
+  )
+}
+
+String _text[Go, Fail<ConfigError>](String name) {
+  Process.variable(name).orFail(Missing(variable = name))
+}
+
+a _parsed[Go, Fail<ConfigError>](String name, Option<a> fn(String) parse) {
+  text = _text(name)
+  parse(text).orFail(Unread(variable = name, why = "cannot read ${text}"))
+}

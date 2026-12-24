@@ -1,0 +1,263 @@
+/// The messages and methods of `desk/v1/tabs.proto`, written by protoc-gen-kelp. Do not edit.
+
+import Lib.Protobuf (Described, ProtoFile, Schema)
+import Lib.Rpc (Unary)
+import Std.Map (Map)
+import Desk.V1.Layout
+
+type NewClaude
+
+instance Described<NewClaude> {
+  schema() { Schema(name = "desk.v1.NewClaude", file = protoFile) }
+}
+
+type AttachClaude(String sessionId as "1")
+
+instance Described<AttachClaude> {
+  schema() { Schema(name = "desk.v1.AttachClaude", file = protoFile) }
+}
+
+type NewShell(String command as "1")
+
+instance Described<NewShell> {
+  schema() { Schema(name = "desk.v1.NewShell", file = protoFile) }
+}
+
+type NewAgent(String agentId as "1")
+
+instance Described<NewAgent> {
+  schema() { Schema(name = "desk.v1.NewAgent", file = protoFile) }
+}
+
+type Where =
+  | WhereAlone(Alone alone as "1")
+  | WhereBeside(Beside beside as "2")
+  /// Listed under its project, never put on screen: a program's tab that
+  /// must not move the owner's window.
+  | WhereOffscreen(Offscreen offscreen as "3")
+
+type Placement(Option<Where> where)
+
+instance Described<Placement> {
+  schema() { Schema(name = "desk.v1.Placement", file = protoFile) }
+}
+
+type Alone
+
+instance Described<Alone> {
+  schema() { Schema(name = "desk.v1.Alone", file = protoFile) }
+}
+
+type Offscreen
+
+instance Described<Offscreen> {
+  schema() { Schema(name = "desk.v1.Offscreen", file = protoFile) }
+}
+
+type Beside(String tabId as "1", Layout.Edge edge as "2")
+
+instance Described<Beside> {
+  schema() { Schema(name = "desk.v1.Beside", file = protoFile) }
+}
+
+type What =
+  | WhatNewClaude(NewClaude newClaude as "2")
+  | WhatAttachClaude(AttachClaude attachClaude as "3")
+  | WhatNewShell(NewShell newShell as "4")
+  | WhatNewAgent(NewAgent newAgent as "6")
+
+type OpenRequest(
+  String projectId as "1",
+  Option<What> what,
+  Option<Placement> placement as "5",
+  /// For a program opening a tab (see the spec's Labeled sessions): text keys
+  /// and values it chooses, instructions appended to Claude's system prompt,
+  /// the model, effort and permission mode to start with ("bypassPermissions"
+  /// lets an agent's tools run unasked too), a working folder other than
+  /// the project's, and a message sent once the tab is open.
+  Map<String, String> labels as "7",
+  String instructions as "8",
+  String model as "9",
+  String permissionMode as "10",
+  String cwd as "11",
+  String prompt as "12",
+  /// The effort its session starts with: Claude's, or an agent's where it
+  /// takes one (low, medium, high, xhigh, max).
+  String effort as "13"
+)
+
+instance Described<OpenRequest> {
+  schema() { Schema(name = "desk.v1.OpenRequest", file = protoFile) }
+}
+
+type OpenResponse(String tabId as "1")
+
+instance Described<OpenResponse> {
+  schema() { Schema(name = "desk.v1.OpenResponse", file = protoFile) }
+}
+
+type CloseRequest(String tabId as "1", Bool duringTurnConfirmed as "2")
+
+instance Described<CloseRequest> {
+  schema() { Schema(name = "desk.v1.CloseRequest", file = protoFile) }
+}
+
+type CloseResponse(Bool needsConfirmation as "1")
+
+instance Described<CloseResponse> {
+  schema() { Schema(name = "desk.v1.CloseResponse", file = protoFile) }
+}
+
+type RenameRequest(String tabId as "1", String name as "2")
+
+instance Described<RenameRequest> {
+  schema() { Schema(name = "desk.v1.RenameRequest", file = protoFile) }
+}
+
+type RenameResponse
+
+instance Described<RenameResponse> {
+  schema() { Schema(name = "desk.v1.RenameResponse", file = protoFile) }
+}
+
+type ReorderRequest(String projectId as "1", Array<String> tabIds as "2")
+
+instance Described<ReorderRequest> {
+  schema() { Schema(name = "desk.v1.ReorderRequest", file = protoFile) }
+}
+
+type ReorderResponse
+
+instance Described<ReorderResponse> {
+  schema() { Schema(name = "desk.v1.ReorderResponse", file = protoFile) }
+}
+
+type FocusRequest(String tabId as "1")
+
+instance Described<FocusRequest> {
+  schema() { Schema(name = "desk.v1.FocusRequest", file = protoFile) }
+}
+
+type FocusResponse
+
+instance Described<FocusResponse> {
+  schema() { Schema(name = "desk.v1.FocusResponse", file = protoFile) }
+}
+
+type SplitIntoRequest(String tabId as "1", String targetTabId as "2", Layout.Edge edge as "3")
+
+instance Described<SplitIntoRequest> {
+  schema() { Schema(name = "desk.v1.SplitIntoRequest", file = protoFile) }
+}
+
+type SplitIntoResponse
+
+instance Described<SplitIntoResponse> {
+  schema() { Schema(name = "desk.v1.SplitIntoResponse", file = protoFile) }
+}
+
+type UnsplitRequest(String tabId as "1")
+
+instance Described<UnsplitRequest> {
+  schema() { Schema(name = "desk.v1.UnsplitRequest", file = protoFile) }
+}
+
+type UnsplitResponse
+
+instance Described<UnsplitResponse> {
+  schema() { Schema(name = "desk.v1.UnsplitResponse", file = protoFile) }
+}
+
+type HideRequest(String tabId as "1")
+
+instance Described<HideRequest> {
+  schema() { Schema(name = "desk.v1.HideRequest", file = protoFile) }
+}
+
+type HideResponse
+
+instance Described<HideResponse> {
+  schema() { Schema(name = "desk.v1.HideResponse", file = protoFile) }
+}
+
+type ZoomRequest(String tabId as "1")
+
+instance Described<ZoomRequest> {
+  schema() { Schema(name = "desk.v1.ZoomRequest", file = protoFile) }
+}
+
+type ZoomResponse
+
+instance Described<ZoomResponse> {
+  schema() { Schema(name = "desk.v1.ZoomResponse", file = protoFile) }
+}
+
+type SetLabelsRequest(String tabId as "1", Map<String, String> labels as "2")
+
+instance Described<SetLabelsRequest> {
+  schema() { Schema(name = "desk.v1.SetLabelsRequest", file = protoFile) }
+}
+
+type SetLabelsResponse
+
+instance Described<SetLabelsResponse> {
+  schema() { Schema(name = "desk.v1.SetLabelsResponse", file = protoFile) }
+}
+
+Unary<OpenRequest, OpenResponse> tabsOpen = Unary(path = "/desk.v1.Tabs/Open")
+
+Unary<CloseRequest, CloseResponse> tabsClose = Unary(path = "/desk.v1.Tabs/Close")
+
+Unary<RenameRequest, RenameResponse> tabsRename = Unary(path = "/desk.v1.Tabs/Rename")
+
+Unary<ReorderRequest, ReorderResponse> tabsReorder = Unary(path = "/desk.v1.Tabs/Reorder")
+
+Unary<FocusRequest, FocusResponse> tabsFocus = Unary(path = "/desk.v1.Tabs/Focus")
+
+Unary<SplitIntoRequest, SplitIntoResponse> tabsSplitInto = Unary(path = "/desk.v1.Tabs/SplitInto")
+
+Unary<UnsplitRequest, UnsplitResponse> tabsUnsplit = Unary(path = "/desk.v1.Tabs/Unsplit")
+
+/// Takes a tab off the screen without closing it.
+Unary<HideRequest, HideResponse> tabsHide = Unary(path = "/desk.v1.Tabs/Hide")
+
+Unary<ZoomRequest, ZoomResponse> tabsZoom = Unary(path = "/desk.v1.Tabs/Zoom")
+
+/// Sets a tab's labels: a key with an empty value is removed.
+Unary<SetLabelsRequest, SetLabelsResponse> tabsSetLabels = Unary(path = "/desk.v1.Tabs/SetLabels")
+
+/// `desk/v1/tabs.proto` as protoc compiled it, for the JSON form.
+ProtoFile protoFile = ProtoFile(
+  content = """
+    ChJkZXNrL3YxL3RhYnMucHJvdG8SB2Rlc2sudjEaFGRlc2svdjEvbGF5b3V0LnByb3RvIgsKCU5ld0NsYXVkZSItCgxB
+    dHRhY2hDbGF1ZGUSHQoKc2Vzc2lvbl9pZBgBIAEoCVIJc2Vzc2lvbklkIiQKCE5ld1NoZWxsEhgKB2NvbW1hbmQYASAB
+    KAlSB2NvbW1hbmQiJQoITmV3QWdlbnQSGQoIYWdlbnRfaWQYASABKAlSB2FnZW50SWQimwEKCVBsYWNlbWVudBImCgVh
+    bG9uZRgBIAEoCzIOLmRlc2sudjEuQWxvbmVIAFIFYWxvbmUSKQoGYmVzaWRlGAIgASgLMg8uZGVzay52MS5CZXNpZGVI
+    AFIGYmVzaWRlEjIKCW9mZnNjcmVlbhgDIAEoCzISLmRlc2sudjEuT2Zmc2NyZWVuSABSCW9mZnNjcmVlbkIHCgV3aGVy
+    ZSIHCgVBbG9uZSILCglPZmZzY3JlZW4iQgoGQmVzaWRlEhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSIQoEZWRnZRgCIAEo
+    DjINLmRlc2sudjEuRWRnZVIEZWRnZSLXBAoLT3BlblJlcXVlc3QSHQoKcHJvamVjdF9pZBgBIAEoCVIJcHJvamVjdElk
+    EjMKCm5ld19jbGF1ZGUYAiABKAsyEi5kZXNrLnYxLk5ld0NsYXVkZUgAUgluZXdDbGF1ZGUSPAoNYXR0YWNoX2NsYXVk
+    ZRgDIAEoCzIVLmRlc2sudjEuQXR0YWNoQ2xhdWRlSABSDGF0dGFjaENsYXVkZRIwCgluZXdfc2hlbGwYBCABKAsyES5k
+    ZXNrLnYxLk5ld1NoZWxsSABSCG5ld1NoZWxsEjAKCW5ld19hZ2VudBgGIAEoCzIRLmRlc2sudjEuTmV3QWdlbnRIAFII
+    bmV3QWdlbnQSMAoJcGxhY2VtZW50GAUgASgLMhIuZGVzay52MS5QbGFjZW1lbnRSCXBsYWNlbWVudBI4CgZsYWJlbHMY
+    ByADKAsyIC5kZXNrLnYxLk9wZW5SZXF1ZXN0LkxhYmVsc0VudHJ5UgZsYWJlbHMSIgoMaW5zdHJ1Y3Rpb25zGAggASgJ
+    UgxpbnN0cnVjdGlvbnMSFAoFbW9kZWwYCSABKAlSBW1vZGVsEicKD3Blcm1pc3Npb25fbW9kZRgKIAEoCVIOcGVybWlz
+    c2lvbk1vZGUSEAoDY3dkGAsgASgJUgNjd2QSFgoGcHJvbXB0GAwgASgJUgZwcm9tcHQSFgoGZWZmb3J0GA0gASgJUgZl
+    ZmZvcnQaOQoLTGFiZWxzRW50cnkSEAoDa2V5GAEgASgJUgNrZXkSFAoFdmFsdWUYAiABKAlSBXZhbHVlOgI4AUIGCgR3
+    aGF0IiUKDE9wZW5SZXNwb25zZRIVCgZ0YWJfaWQYASABKAlSBXRhYklkIlkKDENsb3NlUmVxdWVzdBIVCgZ0YWJfaWQY
+    ASABKAlSBXRhYklkEjIKFWR1cmluZ190dXJuX2NvbmZpcm1lZBgCIAEoCFITZHVyaW5nVHVybkNvbmZpcm1lZCI+Cg1D
+    bG9zZVJlc3BvbnNlEi0KEm5lZWRzX2NvbmZpcm1hdGlvbhgBIAEoCFIRbmVlZHNDb25maXJtYXRpb24iOgoNUmVuYW1l
+    UmVxdWVzdBIVCgZ0YWJfaWQYASABKAlSBXRhYklkEhIKBG5hbWUYAiABKAlSBG5hbWUiEAoOUmVuYW1lUmVzcG9uc2Ui
+    SAoOUmVvcmRlclJlcXVlc3QSHQoKcHJvamVjdF9pZBgBIAEoCVIJcHJvamVjdElkEhcKB3RhYl9pZHMYAiADKAlSBnRh
+    YklkcyIRCg9SZW9yZGVyUmVzcG9uc2UiJQoMRm9jdXNSZXF1ZXN0EhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQiDwoNRm9j
+    dXNSZXNwb25zZSJwChBTcGxpdEludG9SZXF1ZXN0EhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSIgoNdGFyZ2V0X3RhYl9p
+    ZBgCIAEoCVILdGFyZ2V0VGFiSWQSIQoEZWRnZRgDIAEoDjINLmRlc2sudjEuRWRnZVIEZWRnZSITChFTcGxpdEludG9S
+    ZXNwb25zZSInCg5VbnNwbGl0UmVxdWVzdBIVCgZ0YWJfaWQYASABKAlSBXRhYklkIhEKD1Vuc3BsaXRSZXNwb25zZSIk
+    CgtIaWRlUmVxdWVzdBIVCgZ0YWJfaWQYASABKAlSBXRhYklkIg4KDEhpZGVSZXNwb25zZSIkCgtab29tUmVxdWVzdBIV
+    CgZ0YWJfaWQYASABKAlSBXRhYklkIg4KDFpvb21SZXNwb25zZSKjAQoQU2V0TGFiZWxzUmVxdWVzdBIVCgZ0YWJfaWQY
+    ASABKAlSBXRhYklkEj0KBmxhYmVscxgCIAMoCzIlLmRlc2sudjEuU2V0TGFiZWxzUmVxdWVzdC5MYWJlbHNFbnRyeVIG
+    bGFiZWxzGjkKC0xhYmVsc0VudHJ5EhAKA2tleRgBIAEoCVIDa2V5EhQKBXZhbHVlGAIgASgJUgV2YWx1ZToCOAEiEwoR
+    U2V0TGFiZWxzUmVzcG9uc2ViBnByb3RvMw==
+    """,
+  imports = [Layout.protoFile]
+)

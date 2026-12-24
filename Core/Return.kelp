@@ -1,0 +1,74 @@
+/// When a ticket that rests goes back to work: one in You when the owner has written, one in Waiting
+/// when that for which it waits has come.
+
+import Core.Event (Deed, Page)
+import Core.Ticket (Slug, TicketId)
+import Std.Array
+import Std.String
+import Std.Time (Instant)
+
+/// What the ticket's body says that it waits for, a line for each.
+type Wait =
+  /// `Waits on: #12, #34`: all of them are done.
+  | OnTickets(Array<TicketId>)
+  /// `Waits until: 2026-12-24T18:30Z`.
+  | Until(Instant)
+
+/// The column that the ticket came from, and Todo when there is none.
+Slug column(Page page) {
+  moves = Event.newestFirst(page.events).filterMap((event) -> match event.deed {
+    Moved(from, to) if to == Some(page.ticket.column) -> Some(from),
+    else -> None
+  })
+  moves.get(0).flatMap((from) -> from).getOr(Ticket.todo)
+}
+
+/// Whether a human wrote on the ticket since it came to its column.
+Bool isAnswered(Page page) {
+  entry = page.entry()
+  page.events.any((event) -> match event.deed {
+    Commented(...) -> event.isByHuman && event.id > entry,
+    else -> False
+  })
+}
+
+/// Whether all that it waits for has come. One that says nothing of it stays until somebody moves it.
+Bool isOver[r](Array<Wait> waits, Instant now, Bool fn[r](TicketId) isDone) {
+  waits != [] &&
+    waits.all((wait) -> match wait {
+      OnTickets(tickets) -> tickets.all(isDone),
+      Until(time) -> time <= now
+    })
+}
+
+Array<Wait> waits(String body) {
+  body
+    .lines()
+    .map(String.trim)
+    .filterMap((line) -> match (line.stripPrefix("Waits on:"), line.stripPrefix("Waits until:")) {
+      (Some(rest), _) -> _tickets(rest),
+      (_, Some(rest)) -> _time(rest),
+      else -> None
+    })
+}
+
+Option<Wait> _tickets(String text) {
+  words = text.replace(",", " ").words()
+  tickets = words.filterMap((word) -> _bare(word).stripPrefix("#").flatMap(Ticket.parse))
+  if tickets == [] { None } else { Some(OnTickets(tickets)) }
+}
+
+// Seconds may be left out, which `Time.parse` does not take.
+Option<Wait> _time(String text) {
+  word = _bare(text.words().get(0).getOr(""))
+  minutes = word.stripSuffix("Z").map((time) -> "${time}:00Z")
+  time = match Time.parse(word) {
+    Some(time) -> Some(time),
+    None -> minutes.flatMap(Time.parse)
+  }
+  time.map(Until)
+}
+
+String _bare(String word) {
+  word.stripSuffix(".").getOr(word)
+}

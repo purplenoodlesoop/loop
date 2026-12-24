@@ -1,0 +1,230 @@
+/// A board, the machines and the host's files, all in memory. The board and the deskds do what they are
+/// asked, as the real ones do, and it is kept what that was.
+
+import Core.Event (Deed, Event, EventId, Page)
+import Core.Samples
+import Core.Seats (Manner, Place, TabId)
+import Core.Ticket (Ticket, TicketId)
+import Daemon.Board (Board, BoardError, Holder)
+import Daemon.Config (Config)
+import Daemon.Engine (Crew, Input)
+import Daemon.Host (Host)
+import Daemon.Journal (Journal)
+import Desk.Briefing (Prose)
+import Desk.Desks (DeskError, Desks)
+import Desk.Samples as DeskSamples
+import Desk.V1.Workspace as Workspace (Activity, Tab, WorkspaceSnapshot)
+import Std.Array
+import Std.Map (Map)
+import Std.String
+import Std.Task
+import Std.Time (Clock, Instant)
+
+/// What was asked of the machines, as far as a session notices.
+type Did =
+  | Opened(Place place, String tab, String prompt)
+  | Said(String tab, Manner manner, String text)
+  | Interrupted(String tab)
+
+type World(
+  Array<Page> board,
+  /// One that is not here does not answer.
+  Map<Place, WorkspaceSnapshot> desks,
+  /// What the host file of each project says.
+  Map<String, String> machines,
+  Instant now,
+  Array<Did> did
+)
+
+_note[State<World>](Did did) {
+  State.update((world) -> World(...world, did = world.did ++ [did]))
+}
+
+// The board
+
+a _onBoard[State<World>, r](a fn[Board, State<World>, r]() action) {
+  match action() {
+    Board.me() -> Ok(Samples.loop),
+    Board.tickets(column) -> {
+      tickets = State.get().board.map((page) -> page.ticket)
+      Ok(tickets.filter((ticket) -> ticket.column == column))
+    },
+    Board.page(id) -> match State.get().page(id) {
+      Some(found) -> Ok(found),
+      None -> Err(Board.Declined(status = 404, said = "no such ticket"))
+    },
+    Board.change(ticket, change) -> {
+      isThere = State.get()
+        .page(ticket.id)
+        .any((found) ->
+          found.ticket.column == ticket.column && found.ticket.holder == ticket.holder
+        )
+      if isThere {
+        column = change.to.getOr(ticket.column)
+        (holder, to) = match change.holder {
+          Loop -> (Some(Samples.loop.id), Some(Samples.loop.name)),
+          Nobody -> (None, None)
+        }
+        moves = if column == ticket.column { [] } else { [Samples.moved(ticket.column, column)] }
+        assigns = if holder == ticket.holder { [] } else { [Assigned(to)] }
+        says = if change.comment == "" { [] } else { [Commented(text = change.comment)] }
+        State.update((world) -> world.happens(
+          Samples.loop.name,
+          Ticket(...ticket, column, holder),
+          moves ++ assigns ++ says
+        ))
+        Ok(())
+      } else {
+        Err(Board.Declined(status = 409, said = "it is not where it was"))
+      }
+    }
+  }
+}
+
+Option<Page> page(World world, TicketId id) {
+  world.board.find((found) -> found.ticket.id == id)
+}
+
+/// Somebody does this, which leaves the ticket so.
+World happens(World world, String user, Ticket ticket, Array<Deed> deeds) {
+  board = world.board.map((found) ->
+    if found.ticket.id == ticket.id {
+      EventId(last) = found.last()
+      events = deeds
+        .indexed()
+        .map(((index, deed)) ->
+          Event(id = EventId(last + 1 + index), user, isByHuman = user == Samples.owner, deed)
+        )
+      Page(
+        ...found,
+        ticket = Ticket(...ticket, updatedAt = world.now),
+        events = found.events ++ events
+      )
+    } else {
+      found
+    }
+  )
+  World(...world, board)
+}
+
+// The machines
+
+a _onDesks[State<World>, r](a fn[Desks, State<World>, r]() action) {
+  match action() {
+    Desks.workspace(place) -> _workspace(place),
+    Desks.addProject(place, folder) -> if folder.endsWith("/missing") {
+      Err(Desks.Denied("no such folder"))
+    } else {
+      _workspace(place).map((workspace) -> {
+        Workspace.Project blank = DeskSamples.blank()
+        added = Workspace.Project(...blank, id = folder, folder)
+        _put(place, WorkspaceSnapshot(...workspace, projects = workspace.projects ++ [added]))
+        folder
+      })
+    },
+    Desks.open(place, request) -> _workspace(place).map((workspace) -> {
+      Tab blank = DeskSamples.blank()
+      id = "tab${_tabs(workspace).length() + 1}"
+      tab = Tab(...blank, id, labels = request.labels.filter((_, value) -> value != ""))
+      Opened(place, tab = id, prompt = request.prompt)._note()
+      _put(
+        place,
+        _inProjects(workspace, (project) ->
+          if project.id == request.projectId {
+            Workspace.Project(...project, tabs = project.tabs ++ [tab])
+          } else {
+            project
+          }
+        )
+      )
+      TabId(id)
+    }),
+    Desks.label(place, id, labels) -> _workspace(place).map((workspace) -> _put(
+      place,
+      _changed(workspace, id, (tab) ->
+        Tab(...tab, labels = Map.filter(tab.labels ++ labels, (_, value) -> value != ""))
+      )
+    )),
+    Desks.say(place, TabId(tab), manner, text) -> {
+      Said(tab, manner, text)._note()
+      _workspace(place).map((_) -> ())
+    },
+    Desks.interrupt(place, TabId(tab)) -> {
+      Interrupted(tab)._note()
+      _workspace(place).map((_) -> ())
+    }
+  }
+}
+
+Result<DeskError, WorkspaceSnapshot> _workspace[State<World>](Place place) {
+  match State.get().desks.get(place) {
+    Some(workspace) -> Ok(workspace),
+    None -> Err(Desks.Unreached("asleep"))
+  }
+}
+
+_put[State<World>](Place place, WorkspaceSnapshot workspace) {
+  State.update((world) -> World(...world, desks = world.desks.insert(place, workspace)))
+}
+
+Array<Tab> _tabs(WorkspaceSnapshot workspace) {
+  workspace.projects.flatMap((project) -> project.tabs)
+}
+
+WorkspaceSnapshot _inProjects(
+  WorkspaceSnapshot workspace,
+  Workspace.Project fn(Workspace.Project) change
+) {
+  WorkspaceSnapshot(...workspace, projects = workspace.projects.map(change))
+}
+
+WorkspaceSnapshot _changed(WorkspaceSnapshot workspace, TabId id, Tab fn(Tab) change) {
+  _inProjects(workspace, (project) -> Workspace.Project(
+    ...project,
+    tabs = project.tabs.map((tab) -> if TabId(tab.id) == id { change(tab) } else { tab })
+  ))
+}
+
+/// The tab works, or no longer.
+World works(World world, String id, Bool isBusy) {
+  activity = if isBusy { ActivityWorking } else { ActivityIdle }
+  World(
+    ...world,
+    desks =
+      world.desks.map((workspace) -> _changed(workspace, TabId(id), (tab) -> Tab(...tab, activity)))
+  )
+}
+
+/// What the tab's labels say.
+Map<String, String> labels(World world, String id) {
+  tab = world.desks.values().flatMap(_tabs).find((one) -> one.id == id)
+  tab.map((one) -> one.labels).getOr(Empty.empty())
+}
+
+// All of it
+
+/// What the engine makes of these inputs, one after another.
+(Crew, World) through[Async](Config config, (Crew, World) before, Array<Input> inputs) {
+  (crew, world) = before
+  prose = Prose(session = "All.", todo = "Do.", check = "Check.", agent = "Agent.")
+  ((_, now), after) = runState(world, () -> {
+    with _onBoard()
+    with _onDesks()
+    with _onHost()
+    runState(crew, () -> Foldable.forEach(
+      inputs,
+      // Everything that it began has an end before the next.
+      (input) -> Task.scope(() -> Engine.handle(config, prose, input))
+    ))
+  })
+  (now, after)
+}
+
+a _onHost[State<World>, r](a fn[Host, Journal, Clock, State<World>, r]() action) {
+  match action() {
+    Host.machineOf(Ticket.Project(name)) -> State.get().machines.get(name),
+    Journal.write(_, _) -> (),
+    Clock.now() -> State.get().now,
+    Clock.sleep(_) -> ()
+  }
+}

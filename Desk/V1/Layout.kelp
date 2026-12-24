@@ -1,0 +1,41 @@
+/// The messages and methods of `desk/v1/layout.proto`, written by protoc-gen-kelp. Do not edit.
+
+import Lib.Protobuf (Described, ProtoFile, Schema)
+
+type Axis = AxisUnspecified | AxisRow | AxisColumn | UnknownAxis(Int32)
+
+type Edge = EdgeUnspecified | EdgeRight | EdgeBelow | EdgeLeft | EdgeAbove | UnknownEdge(Int32)
+
+type Node = Leaf(String leaf as "1") | NodeBranch(Branch branch as "2")
+
+type Split(Option<Node> node)
+
+instance Described<Split> {
+  schema() { Schema(name = "desk.v1.Split", file = protoFile) }
+}
+
+type Branch(
+  String id as "1",
+  Axis axis as "2",
+  Float ratio as "3",
+  Option<Split> first as "4",
+  Option<Split> second as "5"
+)
+
+instance Described<Branch> {
+  schema() { Schema(name = "desk.v1.Branch", file = protoFile) }
+}
+
+/// `desk/v1/layout.proto` as protoc compiled it, for the JSON form.
+ProtoFile protoFile = ProtoFile(
+  content = """
+    ChRkZXNrL3YxL2xheW91dC5wcm90bxIHZGVzay52MSJQCgVTcGxpdBIUCgRsZWFmGAEgASgJSABSBGxlYWYSKQoGYnJh
+    bmNoGAIgASgLMg8uZGVzay52MS5CcmFuY2hIAFIGYnJhbmNoQgYKBG5vZGUinwEKBkJyYW5jaBIOCgJpZBgBIAEoCVIC
+    aWQSIQoEYXhpcxgCIAEoDjINLmRlc2sudjEuQXhpc1IEYXhpcxIUCgVyYXRpbxgDIAEoAVIFcmF0aW8SJAoFZmlyc3QY
+    BCABKAsyDi5kZXNrLnYxLlNwbGl0UgVmaXJzdBImCgZzZWNvbmQYBSABKAsyDi5kZXNrLnYxLlNwbGl0UgZzZWNvbmQq
+    OwoEQXhpcxIUChBBWElTX1VOU1BFQ0lGSUVEEAASDAoIQVhJU19ST1cQARIPCgtBWElTX0NPTFVNThACKlsKBEVkZ2US
+    FAoQRURHRV9VTlNQRUNJRklFRBAAEg4KCkVER0VfUklHSFQQARIOCgpFREdFX0JFTE9XEAISDQoJRURHRV9MRUZUEAMS
+    DgoKRURHRV9BQk9WRRAEYgZwcm90bzM=
+    """,
+  imports = []
+)

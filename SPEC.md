@@ -1,0 +1,127 @@
+# Loop
+
+When a ticket on the board needs work, loop opens a session for it on the right machine. The board
+is all that is remembered; loop and any session can stop at any moment and nothing is lost.
+
+## What the program does
+
+1. **Seat.** An unassigned ticket in a column that is worked on gets a session, if its machine has
+   room: urgent ones first on a board that has priorities, then in the board's order. One number says
+   how much room a machine has.
+2. **Keep.** A ticket has one session for its life, in one tab of desk. A check has a fresh one.
+3. **Tell.** What somebody writes on the ticket reaches its session. Taking the ticket away stops it.
+4. **Give back.** A comment of the owner on a ticket in You sends it back to its session. A ticket in
+   Waiting goes back when the ticket or the time that it waits for has come.
+5. **Let go.** A session that ends its turn with the ticket still in hand is told once more. When it
+   ends again, or does not move for an hour, the ticket is free for a new one. When two sessions in a
+   row let it go, it goes to You.
+6. **Rest.** A machine that cannot be reached, or whose plan is nearly used up, gets nothing new.
+
+It never reads what a ticket or a comment means, and it refuses nothing that a session writes.
+
+## The board
+
+| Column | Slug | |
+|---|---|---|
+| Todo | `todo` | Work for a session: a question, a change, something to do on a machine. |
+| You | `you` | Only the owner can go on. |
+| Waiting | `waiting` | For another ticket, or until a time. |
+| Check | `check` | A fresh session looks at the result. |
+| Done | `done` | It is there and works, deployed where the project deploys. |
+
+The board makes the slug from the name, so the names are these. Sessions sit in Todo and in Check.
+A ticket in Waiting has a line in its body, `Waits on: #12, #34` or `Waits until: 2026-12-24T18:30Z`,
+and goes back to the column that it came from, as one in You does: Todo when there is none. All its
+lines have to have come; a deleted ticket holds nothing up; one without a line stays until somebody
+moves it.
+
+## What a session is told
+
+[`prose/session.md`](./prose/session.md) to all, [`todo.md`](./prose/todo.md) or
+[`check.md`](./prose/check.md) by the column, and [`agent.md`](./prose/agent.md) in an agent over ACP.
+Together under 700 words, which a test holds. A rule belongs there only when it holds for every
+project; what is true of one project or one machine stands in its own `CLAUDE.md`.
+
+---
+
+The rest is for whoever changes loop.
+
+## How it works
+
+One task owns who works on what (`Daemon/Engine`). Whatever happens, it looks at the open columns and
+at the machines' tabs, and does what follows. What it is told is only that there is something to
+look at: the board's stream is not even read. So there is one way to start, to go on and to recover
+from anything missed. It looks at least once a minute.
+
+- **Whose ticket it is.** A session has its ticket while the user `loop` holds it in the column where
+  the session got it. All sessions write as `loop`. When the ticket is gone, the last who moved or
+  assigned it decides: the session itself, then it is left to finish, or somebody else, then its turn
+  is stopped.
+- **Writing on the board** is a compare-and-set: loop reads the ticket, compares column and holder,
+  and sends `if_column`. The board cannot compare the holder. Somebody who takes the ticket in that same
+  moment is seen at the next look. loop also sends `if_entry`, the event since which the ticket is in its
+  column, for a board that compares it. agentboard as it is published does not, so there a ticket that
+  left and came back in that same moment counts as one that stayed.
+- **Priority** is a field of the ticket, `priority`, where `urgent` goes first. agentboard as it is
+  published has none, and then the order of the column is all there is.
+- **Room** counts the tickets in Todo and Check that `loop` holds, by the machine of their main
+  project. Check goes before Todo, after what is urgent.
+- **A restart.** Tickets that loop holds are found again by the labels of their tabs. A tab that works
+  is left alone, one that is idle is told to go on, and as long as the machine is away nothing is
+  decided. The label `heard` says how far the session knows the ticket's events.
+- **Two in a row** are read from the ticket's events: loop's comment on the first is there, and since
+  then nobody but `loop` did anything on the ticket and nothing moved it. A session counts when it
+  ran, and then ended or stood still. One that could not be opened, never began, was cut short by an
+  error, a limit or a stop, or ended while its machine was away, leaves no comment and does not count.
+- **A session that is let go** is stopped and never continued (label `continue: no`), and its machine
+  gets nothing new until its use is read again, two minutes at most: what stopped one session may stop
+  the next, and must not do so in a circle.
+
+## Desk
+
+A session is a tab of [deskd](https://github.com/purplenoodlesoop/desk), on the machine that the
+project names in `<project>.machine` beside its clone here (one word; without one, this machine).
+Desk reads the labels `source: loop`, `ticket`, `role`, `link` and `hidden`; tabs of tickets that are
+done are hidden, and those of checks that sent the ticket back.
+
+- Programs speak HTTP/1.1, on the port after the app's, or on `deskd-http.sock`.
+- A tab is opened off the owner's screen. Adding a project that deskd already lists would show it. A
+  project that is not cloned yet is kept under the folder of all clones.
+- deskd sends its whole workspace when a tab begins or ends its work. Work in the background and a
+  question to the owner count as work. A session that is just starting looks idle, so a turn has ended
+  only when it was seen at work before. Between a turn and the next message in the queue a tab is idle
+  for a moment, so loop reads the workspace once more before it believes an end.
+- A session moves when deskd tells of a new item in its conversation. An item of the kind `notice` or
+  `interrupted`, or the turn state `failed`, says that something cut it short: deskd has no other sign
+  for an error of the provider, a limit, or a stop by hand or by deskd. A command that says nothing for
+  an hour counts as standing still.
+- An interrupt answers when the turn has ended, so it runs beside the rest.
+- After a loss loop asks for the last event once more: deskd answers at once with it, or says that
+  events were missed. A machine that sleeps never ends its stream, so its use of the plan is read every
+  two minutes, and no answer within 15 seconds is a loss.
+- When deskd restarts it tells the sessions that it cut short to go on.
+- The use of the plan is the fullest of its windows, and all of it when deskd stops sending. A machine
+  whose sessions run in an agent (`machines.<name>.agent`, Kiro for instance) does not rest by it: the
+  agent takes nothing from it. The agent gets the instructions with its first message.
+- Sessions have the environment of their machine's login shell: `kb`, `AGENTBOARD_URL`,
+  `AGENTBOARD_KEY`, `LOOP_WORK`, `LOOP_SKILLS`. The key is in no argument, no journal and no file of
+  loop's. A session loads the machine's own settings, hooks and skills.
+
+## Configuration
+
+`nixos/module.nix`, `services.loop`; each option says what it is. `cap` is the room of this machine and
+of each that names none; `deskd.restPercent` the use at which a machine rests; `machines` the others.
+`services.loop.instances.<name>` is another loop on the same host, with its own account, state, board
+and unit `loop-<name>`. deskd has to run as loop's user.
+
+What sessions are told comes with the package's sources, so a change to it needs a deploy, and holds
+for sessions that open after it. With `skillsRepo` set, a clone of that repository follows its default
+branch by the minute, and sessions find it by `LOOP_SKILLS`.
+
+## Checks
+
+`nix flake check`: the decisions (`Core`), the engine against a board and machines in memory
+(`Daemon/EngineTests`), the program over sockets (`Daemon/RunningTests`, `Desk/DesksTests`), the module,
+that `Desk/V1` fits desk's `.proto` files (`nix run .#messages`), and on x86_64-linux the trial
+(`nix/trial.nix`): a virtual machine with the module that stands in the README, agentboard as it is
+published and desk, where `nix/claude.py` stands in for Claude Code. It needs KVM.

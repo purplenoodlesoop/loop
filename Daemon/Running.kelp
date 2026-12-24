@@ -1,0 +1,69 @@
+/// `loop run`: the engine with the real board and machines, and what tells it that something happened.
+
+import Daemon.Board (Access)
+import Daemon.Config (Config)
+import Daemon.Engine (Input)
+import Daemon.Host
+import Daemon.Journal (Journal)
+import Desk.Briefing (Prose)
+import Desk.Desks
+import Lib.Command (CommandError, Commands)
+import Lib.Http (Http, HttpStreams)
+import Std.Chan (Chan)
+import Std.Task
+import Std.Time (Clock)
+
+/// Runs until it is stopped. A stop ends nobody's session: they go on in their tabs, and Loop finds
+/// them when it starts again.
+run[Go, Async](Config config, Prose prose, Access access) {
+  with Journal.toOutput()
+  with Time.runClock()
+  with Board.client.run()
+  with access.run()
+  with Command.run()
+  with Host.run(config.projects)
+  with Desks.run(config.machines)
+  inputs = Chan.make(256)
+  with Task.scope()
+  Task.start(() -> _followBoard(access, inputs))
+  Task.start(() -> _everyMinute(() -> inputs.send(Rung)))
+  config.skills.forEach((skills) -> Task.start(() -> _everyMinute(() -> _refresh(skills))))
+  config.machines
+    .toArray()
+    .forEach(((place, machine)) -> Task.start(() ->
+      Desks.follow(machine.deskd, Desks.usual, (signal) -> inputs.send(OnMachine(place, signal)))
+    ))
+  _ = runState(Engine.empty, () -> _own(config, prose, inputs))
+}
+
+// The only task that changes the crew. A crash is a mistake in one input, and the next goes on.
+_own[Engine.Working](Config config, Prose prose, Chan<Input> inputs) {
+  with input = inputs.forEach()
+  match Task.attempt(() -> Engine.handle(config, prose, input)) {
+    Ok(_) -> (),
+    Err(crash) -> Journal.write("crash", "${crash.location}: ${crash.message}")
+  }
+}
+
+_everyMinute[Async, Clock, r](fn[Async, Clock, r]() action) {
+  action()
+  Clock.sleep(Time.minutes(1))
+  _everyMinute(action)
+}
+
+// Brings the clone of the skills to what its remote has now.
+_refresh[Commands, Journal](String skills) {
+  pull = Command.of("git", ["-C", skills, "pull", "--quiet", "--ff-only"])
+  pulled = try(() -> pull.outputOf())
+  _ = Journal.tried(pulled, "skills", Command.errorMessage)
+}
+
+_followBoard[HttpStreams, Journal, Async, Clock](Access access, Chan<Input> inputs) {
+  ended = try(() -> access.follow(() -> inputs.send(Rung)))
+  Journal.write("board", match ended {
+    Ok(_) -> "its stream ended",
+    Err(error) -> error.errorMessage()
+  })
+  Clock.sleep(Time.seconds(5))
+  _followBoard(access, inputs)
+}

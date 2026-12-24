@@ -1,0 +1,108 @@
+/// The tabs that Loop opened for its tickets, by the labels that it gave them. Desk reads `source`,
+/// `ticket`, `role`, `link` and `hidden`. The others are Loop's own notes.
+
+import Core.Event (EventId)
+import Core.Seats (Sight, TabId)
+import Core.Ticket (Slug, Ticket, TicketId)
+import Desk.V1.Workspace (Activity, Tab, WorkspaceSnapshot)
+import Std.Array
+import Std.Int
+import Std.Map (Map)
+import Std.String
+
+type SeatTab(
+  TabId id,
+  TicketId ticket,
+  /// The column that its session works in.
+  Slug role,
+  /// Given up, so nobody continues it.
+  Bool isGivenUp,
+  /// Out of desk's sidebar.
+  Bool isHidden,
+  Bool isBusy,
+  /// How far its session has heard what others did to the ticket.
+  Option<EventId> heard
+)
+
+/// Loop's own, in the order that deskd has them.
+Array<SeatTab> all(WorkspaceSnapshot workspace) {
+  workspace.projects.flatMap((project) -> project.tabs).filterMap(_seatTab)
+}
+
+Option<SeatTab> _seatTab(Tab tab) {
+  label = (String name) -> tab.labels.get(name)
+  if label("source") != Some("loop") {
+    None
+  } else {
+    label("ticket")
+      .flatMap(Ticket.parse)
+      .map((ticket) -> SeatTab(
+        id = TabId(tab.id),
+        ticket,
+        role = Slug(label("role").getOr("")),
+        isGivenUp = label("continue") == Some("no"),
+        isHidden = label("hidden") == Some("true"),
+        isBusy = tab.activity == ActivityWorking || tab.activity == ActivityWaiting,
+        heard = label("heard").flatMap(Int.parse).map(EventId)
+      ))
+  }
+}
+
+/// The tab of the session that has the ticket in this column, or had it last. That of a check is hidden
+/// when the ticket went back to Todo, and the next check is a fresh one.
+Option<SeatTab> of(Array<SeatTab> tabs, TicketId ticket, Slug column) {
+  tabs
+    .filter((tab) ->
+      tab.ticket == ticket &&
+      tab.role == column &&
+      !tab.isGivenUp &&
+      !(column == Ticket.check && tab.isHidden)
+    )
+    .last()
+}
+
+Sight sight(Array<SeatTab> tabs, TabId id) {
+  match tabs.find((tab) -> tab.id == id) {
+    Some(tab) if tab.isBusy -> Busy,
+    Some(_) -> Idle,
+    None -> Closed
+  }
+}
+
+/// Those that leave the sidebar: of tickets that are done, and of checks that found something. `open`
+/// are the tickets that are not done.
+Array<TabId> finished(Array<SeatTab> tabs, Array<Ticket> open) {
+  columns = Map.fromArray(open.map((ticket) -> (ticket.id, ticket.column)))
+  over = tabs.filter((tab) -> {
+    isOver = match columns.get(tab.ticket) {
+      Some(column) -> column == Ticket.todo && tab.role != column,
+      None -> True
+    }
+    isOver && !tab.isHidden
+  })
+  over.map((tab) -> tab.id)
+}
+
+/// Those of a tab that a session sits down in. `board` is the board's address as the owner opens it.
+/// An empty one goes away, so the tab is back in the sidebar.
+Map<String, String> labels(String board, TicketId ticket, Slug column, EventId heard) {
+  Slug(role) = column
+  number = ticket.format()
+  Map.fromArray([
+    ("source", "loop"),
+    ("ticket", number),
+    ("role", role),
+    ("link", "${board.stripSuffix("/").getOr(board)}/#${number}"),
+    ("hidden", "")
+  ]) ++
+    hasHeard(heard)
+}
+
+Map<String, String> hasHeard(EventId id) {
+  EventId(number) = id
+  Map.fromArray([("heard", "${number}")])
+}
+
+Map<String, String> givenUp = Map.fromArray([("continue", "no"), ("hidden", "true")])
+
+Map<String, String> hidden = Map.fromArray([("hidden", "true")])

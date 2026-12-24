@@ -1,0 +1,65 @@
+/// A ticket as the board sends it, and the columns that Loop knows.
+
+import Std.Array
+import Std.Int
+import Std.String
+import Std.Time (Instant)
+
+type TicketId(Int)
+
+/// Someone with an account on the board, Loop among them. All its sessions write as that one.
+type User(Int id, String name)
+
+/// A project of the board, a flair on its tickets.
+type Project(String)
+
+/// What the board calls a column.
+type Slug(String)
+
+Slug todo = Slug("todo")
+
+Slug you = Slug("you")
+
+Slug waiting = Slug("waiting")
+
+Slug check = Slug("check")
+
+Slug done = Slug("done")
+
+type Ticket(
+  TicketId id,
+  Slug column,
+  /// The first is the main one.
+  Array<Project> projects,
+  Option<Int> holder as "assignee_id",
+  Instant updatedAt as "updated_at",
+  /// `None` also on a board that has no priorities.
+  Option<String> priority
+)
+
+Bool isHeldBy(Ticket ticket, User user) {
+  ticket.holder == Some(user.id)
+}
+
+Bool isUrgent(Ticket ticket) {
+  ticket.priority == Some("urgent")
+}
+
+/// The column with this name: `Todo` is `todo`. `None` for one that Loop does not know.
+Option<Slug> columnNamed(String name) {
+  slug = Slug(name.toLower().replace(" ", ""))
+  [todo, you, waiting, check, done].find((column) -> column == slug)
+}
+
+Option<TicketId> parse(String text) {
+  match Int.parse(text) {
+    Some(id) if id > 0 -> Some(TicketId(id)),
+    else -> None
+  }
+}
+
+/// `42`, as labels and addresses name a ticket.
+String format(TicketId id) {
+  TicketId(number) = id
+  "${number}"
+}
