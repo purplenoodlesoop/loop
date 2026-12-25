@@ -39,7 +39,7 @@ moves it.
 
 [`prose/session.md`](./prose/session.md) to all, [`todo.md`](./prose/todo.md) or
 [`check.md`](./prose/check.md) by the column, and [`agent.md`](./prose/agent.md) in an agent over ACP.
-Together under 700 words, which a test holds. A rule belongs there only when it holds for every
+Together under 800 words, which a test holds. A rule belongs there only when it holds for every
 project; what is true of one project or one machine stands in its own `CLAUDE.md`.
 
 ---
