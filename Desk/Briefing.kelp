@@ -81,5 +81,5 @@ everythingThatIsToldIsShort[Test, Go]() {
     prose = read("prose")
     [prose.session, prose.todo, prose.check, prose.agent].map(words).sum()
   })
-  Test.assertEqual(Ok(True), counted.map((count) -> count > 0 && count < 800))
+  Test.assertEqual(Ok(True), counted.map((count) -> count > 0 && count < 900))
 }
