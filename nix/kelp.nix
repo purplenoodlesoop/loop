@@ -57,6 +57,9 @@ in
   flake.output.legacyPackages = project.legacyPackages.${system};
 
   flake.output.checks = project.checks.${system} // {
+    # loop is installed as a release build.
+    release-tests = project.legacyPackages.${system}.test.release;
+
     messages = pkgs.runCommandLocal "desk-messages-check" { } ''
       diff -ru ${committed}/Desk/V1 ${messages}/Desk/V1 || {
         echo "desk's messages changed: nix run .#messages"
