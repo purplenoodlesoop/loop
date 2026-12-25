@@ -9,7 +9,7 @@ import Desk.V1.Events as Events (Event, ItemChanged, Kind, Resync, SubscribeResp
 import Desk.V1.Status as Status (GetStatusResponse, StatusSnapshot, Usage, UsageWindow)
 import Desk.V1.Tabs as Wire
 import Desk.V1.Workspace as Workspace (Activity, AddProjectResponse, GetResponse, Tab, WorkspaceSnapshot)
-import Google.Protobuf.Timestamp (Timestamp)
+import Lib.Protobuf.Timestamp (Timestamp)
 import Lib.Rpc (Address, Calling, RpcError, Status)
 import Lib.Rpc.Server (Listen, Route)
 import Lib.Unix (Callers)

@@ -4,7 +4,7 @@ import Lib.Protobuf (Described, ProtoFile, Schema)
 import Lib.Rpc (Unary)
 import Std.Bytes (Bytes)
 import Std.Map (Map)
-import Google.Protobuf.Timestamp
+import Lib.Protobuf.Timestamp
 
 type Priority = PriorityUnspecified | PriorityNext | PriorityNow | UnknownPriority(Int32)
 

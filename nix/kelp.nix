@@ -9,7 +9,6 @@ let
   inherit (inputs) kelp desk;
   inherit (pkgs.stdenv.hostPlatform) system;
   tools = kelp.packages.${system};
-  # The comments of Google's messages are those of this protobuf.
   inherit (kelp.inputs.nixpkgs.legacyPackages.${system}) protobuf;
 
   project = kelp.lib.project {
@@ -18,7 +17,7 @@ let
     systems = [ system ];
   };
 
-  # Desk/V1 and Google, as protoc-gen-kelp writes them from desk's .proto files.
+  # Desk/V1, as protoc-gen-kelp writes it from desk's .proto files.
   messages =
     pkgs.runCommandLocal "desk-messages"
       {
@@ -33,16 +32,13 @@ let
         cd ${desk}/proto
         services="claude events layout status tabs workspace"
         protoc -I . -I ${protobuf}/include --kelp_out="$out" \
-          $(printf 'desk/v1/%s.proto ' $services) google/protobuf/timestamp.proto
+          $(printf 'desk/v1/%s.proto ' $services)
         kelp fmt "$out"
       '';
 
   committed = lib.fileset.toSource {
     root = ../.;
-    fileset = lib.fileset.unions [
-      ../Desk/V1
-      ../Google
-    ];
+    fileset = ../Desk/V1;
   };
 in
 {
@@ -62,12 +58,10 @@ in
 
   flake.output.checks = project.checks.${system} // {
     messages = pkgs.runCommandLocal "desk-messages-check" { } ''
-      for part in Desk/V1 Google; do
-        diff -ru ${committed}/$part ${messages}/$part || {
-          echo "desk's messages changed: nix run .#messages"
-          exit 1
-        }
-      done
+      diff -ru ${committed}/Desk/V1 ${messages}/Desk/V1 || {
+        echo "desk's messages changed: nix run .#messages"
+        exit 1
+      }
       touch "$out"
     '';
 
@@ -80,11 +74,10 @@ in
 
   tasks = {
     messages = {
-      description = "Write Desk/V1/ and Google/ from desk's .proto files";
+      description = "Write Desk/V1/ from desk's .proto files";
       body = ''
         cd "$(git rev-parse --show-toplevel)"
         install -m 644 ${messages}/Desk/V1/*.kelp Desk/V1/
-        install -m 644 ${messages}/Google/Protobuf/*.kelp Google/Protobuf/
       '';
     };
 

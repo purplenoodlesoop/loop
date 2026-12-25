@@ -2,7 +2,7 @@
 
 import Lib.Protobuf (Described, ProtoFile, Schema)
 import Lib.Rpc (Unary)
-import Google.Protobuf.Timestamp
+import Lib.Protobuf.Timestamp
 
 type LimitStatus =
   | LimitStatusUnspecified
