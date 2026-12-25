@@ -4,7 +4,7 @@ import Lib.Protobuf (Described, ProtoFile, Schema)
 import Lib.Rpc (Unary)
 import Std.Map (Map)
 import Desk.V1.Layout
-import Google.Protobuf.Timestamp
+import Lib.Protobuf.Timestamp
 
 type Attention =
   | AttentionUnspecified

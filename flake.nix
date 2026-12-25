@@ -15,7 +15,7 @@
       url = "github:purplenoodlesoop/core-flake";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    kelp.url = "github:purplenoodlesoop/kelp/7040659e69151200a0258332a3c419c0111cd279";
+    kelp.url = "github:purplenoodlesoop/kelp/fafa7474c76cbfd5bcdbedcdcdffb54d7e7e016f";
     # Its .proto files are what loop says to a deskd.
     desk.url = "github:purplenoodlesoop/desk";
     # The board of the trial (nix/trial.nix).
