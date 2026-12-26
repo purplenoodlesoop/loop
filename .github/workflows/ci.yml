@@ -16,6 +16,6 @@ concurrency:
 
 jobs:
   check:
-    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@504de195d908bc0dd0c6f0b73f60efedeb7aead0
+    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@3e5c912f41d931113b1e507e54f2029582bdcd0c
     with:
       parts: '["release", "release-engine", "rest", "trial"]'

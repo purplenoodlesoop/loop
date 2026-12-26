@@ -12,7 +12,7 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     core-flake = {
-      url = "github:purplenoodlesoop/core-flake/504de195d908bc0dd0c6f0b73f60efedeb7aead0";
+      url = "github:purplenoodlesoop/core-flake/3e5c912f41d931113b1e507e54f2029582bdcd0c";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     kelp.url = "github:purplenoodlesoop/kelp/5e7ded4732ffac2fc49ac4fb0621d0a574ab69c8";
