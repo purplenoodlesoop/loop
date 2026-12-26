@@ -62,3 +62,10 @@ aWaitIsOverWhenAllHasCome[Test]() {
     )
   )
 }
+
+theOwnerForbidsWaitingInALine[Test]() {
+  Test.assertEqual(
+    [False, False, True, True],
+    ["Do it.\nNo waiting", " no waiting. ", "No waiting for Bo", ""].map(Return.mayRest)
+  )
+}

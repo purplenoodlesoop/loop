@@ -185,7 +185,7 @@ _giveBack[Board, Journal, Clock](Ticket ticket) {
   isDue = if ticket.column == Ticket.you {
     Return.isAnswered(page)
   } else {
-    Return.isOver(Return.waits(page.body), Clock.now(), _isDone)
+    !Return.mayRest(page.body) || Return.isOver(Return.waits(page.body), Clock.now(), _isDone)
   }
   if isDue {
     to = Return.column(page)

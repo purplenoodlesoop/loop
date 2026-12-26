@@ -33,13 +33,13 @@ The board makes the slug from the name, so the names are these. Sessions sit in 
 A ticket in Waiting has a line in its body, `Waits on: #12, #34` or `Waits until: 2026-12-24T18:30Z`,
 and goes back to the column that it came from, as one in You does: Todo when there is none. All its
 lines have to have come; a deleted ticket holds nothing up; one without a line stays until somebody
-moves it.
+moves it. With the line `No waiting` in its body, which is the owner's to write, it goes back at once.
 
 ## What a session is told
 
 [`prose/session.md`](./prose/session.md) to all, [`todo.md`](./prose/todo.md) or
 [`check.md`](./prose/check.md) by the column, and [`agent.md`](./prose/agent.md) in an agent over ACP.
-Together under 900 words, which a test holds. A rule belongs there only when it holds for every
+Together under 1,000 words, which a test holds. A rule belongs there only when it holds for every
 project; what is true of one project or one machine stands in its own `CLAUDE.md`.
 
 ---

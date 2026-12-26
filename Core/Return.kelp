@@ -41,6 +41,11 @@ Bool isOver[r](Array<Wait> waits, Instant now, Bool fn[r](TicketId) isDone) {
     })
 }
 
+/// Whether the ticket may rest in Waiting. The owner forbids it with a line `No waiting`.
+Bool mayRest(String body) {
+  !body.lines().any((line) -> _bare(line.trim()).toLower() == "no waiting")
+}
+
 Array<Wait> waits(String body) {
   body
     .lines()

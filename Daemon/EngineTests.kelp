@@ -363,3 +363,15 @@ aTicketInWaitingGoesBackWhenItsTimeOrItsTicketHasCome[Test, Async]() {
   done = _then(later, (now) -> _moves(now, "loop", 3, Ticket.you, Ticket.done))
   Test.assertEqual([Some(Ticket.todo), Some(Ticket.todo)], columns(done))
 }
+
+aTicketThatIsNotToWaitGoesBackAtOnce[Test, Async]() {
+  world = _with([Samples.waiting(1, Ticket.waiting)])
+  told = World(
+    ...world,
+    board = world.board.map((page) ->
+      Page(...page, body = "Do it.\n\nWaits until: 2027-01-01T00:00Z\n\nNo waiting")
+    )
+  )
+  (column, _) = _where(_started(told), 1)
+  Test.assertEqual(Some(Ticket.todo), column)
+}
