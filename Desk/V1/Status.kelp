@@ -11,6 +11,16 @@ type LimitStatus =
   | LimitStatusReached
   | UnknownLimitStatus(Int32)
 
+type ClaudeNewsKind =
+  | ClaudeNewsKindUnspecified
+  /// Something is otherwise than desk needs it.
+  | ClaudeNewsKindDifferent
+  /// A new version could not be checked for a day.
+  | ClaudeNewsKindUnchecked
+  /// Called up by the owner. Nothing has changed.
+  | ClaudeNewsKindTrial
+  | UnknownClaudeNewsKind(Int32)
+
 type UsageWindow(
   String kind as "1",
   String label as "2",
@@ -45,10 +55,73 @@ instance Described<SignIn> {
   schema() { Schema(name = "desk.v1.SignIn", file = protoFile) }
 }
 
-type StatusSnapshot(Option<Usage> usage as "1", Option<SignIn> signIn as "2")
+/// Something that the owner is told of Claude Code until it is dismissed.
+type ClaudeNews(
+  /// Stays the same as long as it is the same news, also when deskd starts again.
+  String id as "1",
+  ClaudeNewsKind kind as "2",
+  String version as "3",
+  Option<Timestamp.Timestamp> since as "4",
+  /// What Claude Code no longer does, or why it could not be checked, each as
+  /// the end of a sentence.
+  Array<String> findings as "5"
+)
+
+instance Described<ClaudeNews> {
+  schema() { Schema(name = "desk.v1.ClaudeNews", file = protoFile) }
+}
+
+/// Whether the installed Claude Code still does what desk needs of it. Each
+/// version is checked once on each machine.
+type ClaudeCheck(
+  /// Of the last check that came to its end. Empty before the first.
+  String version as "1",
+  Option<Timestamp.Timestamp> checkedAt as "2",
+  Bool isAsExpected as "3",
+  /// A version that is still to be checked, and why it could not be so far.
+  String waitingVersion as "4",
+  String waitingFor as "5",
+  /// What is not dismissed.
+  Array<ClaudeNews> news as "6"
+)
+
+instance Described<ClaudeCheck> {
+  schema() { Schema(name = "desk.v1.ClaudeCheck", file = protoFile) }
+}
+
+type StatusSnapshot(
+  Option<Usage> usage as "1",
+  Option<SignIn> signIn as "2",
+  /// Not set before the first check.
+  Option<ClaudeCheck> claudeCheck as "3"
+)
 
 instance Described<StatusSnapshot> {
   schema() { Schema(name = "desk.v1.StatusSnapshot", file = protoFile) }
+}
+
+type DismissClaudeNewsRequest(String id as "1")
+
+instance Described<DismissClaudeNewsRequest> {
+  schema() { Schema(name = "desk.v1.DismissClaudeNewsRequest", file = protoFile) }
+}
+
+type DismissClaudeNewsResponse
+
+instance Described<DismissClaudeNewsResponse> {
+  schema() { Schema(name = "desk.v1.DismissClaudeNewsResponse", file = protoFile) }
+}
+
+type TryClaudeNewsRequest
+
+instance Described<TryClaudeNewsRequest> {
+  schema() { Schema(name = "desk.v1.TryClaudeNewsRequest", file = protoFile) }
+}
+
+type TryClaudeNewsResponse
+
+instance Described<TryClaudeNewsResponse> {
+  schema() { Schema(name = "desk.v1.TryClaudeNewsResponse", file = protoFile) }
 }
 
 type GetStatusRequest
@@ -66,6 +139,14 @@ instance Described<GetStatusResponse> {
 Unary<GetStatusRequest, GetStatusResponse> statusGetStatus =
   Unary(path = "/desk.v1.Status/GetStatus")
 
+/// Takes a line about Claude Code away, on every device.
+Unary<DismissClaudeNewsRequest, DismissClaudeNewsResponse> statusDismissClaudeNews =
+  Unary(path = "/desk.v1.Status/DismissClaudeNews")
+
+/// Shows what a finding looks like, marked as a trial. Nothing is asked of Claude Code.
+Unary<TryClaudeNewsRequest, TryClaudeNewsResponse> statusTryClaudeNews =
+  Unary(path = "/desk.v1.Status/TryClaudeNews")
+
 /// `desk/v1/status.proto` as protoc compiled it, for the JSON form.
 ProtoFile protoFile = ProtoFile(
   content = """
@@ -77,12 +158,23 @@ ProtoFile protoFile = ProtoFile(
     CzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSEXNlbmRzU3RvcHBlZFVudGlsEhQKBWtub3duGAMgASgIUgVrbm93
     bhISCgRwbGFuGAQgASgJUgRwbGFuIpwBCgZTaWduSW4SGgoIYWRtaXR0ZWQYASABKAhSCGFkbWl0dGVkEhYKBnJlYXNv
     bhgCIAEoCVIGcmVhc29uEjkKCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wUglleHBp
-    cmVzQXQSIwoNZXhwaXJpbmdfc29vbhgEIAEoCFIMZXhwaXJpbmdTb29uImAKDlN0YXR1c1NuYXBzaG90EiQKBXVzYWdl
-    GAEgASgLMg4uZGVzay52MS5Vc2FnZVIFdXNhZ2USKAoHc2lnbl9pbhgCIAEoCzIPLmRlc2sudjEuU2lnbkluUgZzaWdu
-    SW4iEgoQR2V0U3RhdHVzUmVxdWVzdCJgChFHZXRTdGF0dXNSZXNwb25zZRIvCgZzdGF0dXMYASABKAsyFy5kZXNrLnYx
-    LlN0YXR1c1NuYXBzaG90UgZzdGF0dXMSGgoIc2VxdWVuY2UYAiABKARSCHNlcXVlbmNlKnkKC0xpbWl0U3RhdHVzEhwK
-    GExJTUlUX1NUQVRVU19VTlNQRUNJRklFRBAAEhgKFExJTUlUX1NUQVRVU19BTExPV0VEEAESGAoUTElNSVRfU1RBVFVT
-    X1dBUk5JTkcQAhIYChRMSU1JVF9TVEFUVVNfUkVBQ0hFRBADYgZwcm90bzM=
+    cmVzQXQSIwoNZXhwaXJpbmdfc29vbhgEIAEoCFIMZXhwaXJpbmdTb29uIrEBCgpDbGF1ZGVOZXdzEg4KAmlkGAEgASgJ
+    UgJpZBIrCgRraW5kGAIgASgOMhcuZGVzay52MS5DbGF1ZGVOZXdzS2luZFIEa2luZBIYCgd2ZXJzaW9uGAMgASgJUgd2
+    ZXJzaW9uEjAKBXNpbmNlGAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcFIFc2luY2USGgoIZmluZGluZ3MY
+    BSADKAlSCGZpbmRpbmdzIvsBCgtDbGF1ZGVDaGVjaxIYCgd2ZXJzaW9uGAEgASgJUgd2ZXJzaW9uEjkKCmNoZWNrZWRf
+    YXQYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wUgljaGVja2VkQXQSJAoOaXNfYXNfZXhwZWN0ZWQYAyAB
+    KAhSDGlzQXNFeHBlY3RlZBInCg93YWl0aW5nX3ZlcnNpb24YBCABKAlSDndhaXRpbmdWZXJzaW9uEh8KC3dhaXRpbmdf
+    Zm9yGAUgASgJUgp3YWl0aW5nRm9yEicKBG5ld3MYBiADKAsyEy5kZXNrLnYxLkNsYXVkZU5ld3NSBG5ld3MimQEKDlN0
+    YXR1c1NuYXBzaG90EiQKBXVzYWdlGAEgASgLMg4uZGVzay52MS5Vc2FnZVIFdXNhZ2USKAoHc2lnbl9pbhgCIAEoCzIP
+    LmRlc2sudjEuU2lnbkluUgZzaWduSW4SNwoMY2xhdWRlX2NoZWNrGAMgASgLMhQuZGVzay52MS5DbGF1ZGVDaGVja1IL
+    Y2xhdWRlQ2hlY2siKgoYRGlzbWlzc0NsYXVkZU5ld3NSZXF1ZXN0Eg4KAmlkGAEgASgJUgJpZCIbChlEaXNtaXNzQ2xh
+    dWRlTmV3c1Jlc3BvbnNlIhYKFFRyeUNsYXVkZU5ld3NSZXF1ZXN0IhcKFVRyeUNsYXVkZU5ld3NSZXNwb25zZSISChBH
+    ZXRTdGF0dXNSZXF1ZXN0ImAKEUdldFN0YXR1c1Jlc3BvbnNlEi8KBnN0YXR1cxgBIAEoCzIXLmRlc2sudjEuU3RhdHVz
+    U25hcHNob3RSBnN0YXR1cxIaCghzZXF1ZW5jZRgCIAEoBFIIc2VxdWVuY2UqeQoLTGltaXRTdGF0dXMSHAoYTElNSVRf
+    U1RBVFVTX1VOU1BFQ0lGSUVEEAASGAoUTElNSVRfU1RBVFVTX0FMTE9XRUQQARIYChRMSU1JVF9TVEFUVVNfV0FSTklO
+    RxACEhgKFExJTUlUX1NUQVRVU19SRUFDSEVEEAMqjgEKDkNsYXVkZU5ld3NLaW5kEiAKHENMQVVERV9ORVdTX0tJTkRf
+    VU5TUEVDSUZJRUQQABIeChpDTEFVREVfTkVXU19LSU5EX0RJRkZFUkVOVBABEh4KGkNMQVVERV9ORVdTX0tJTkRfVU5D
+    SEVDS0VEEAISGgoWQ0xBVURFX05FV1NfS0lORF9UUklBTBADYgZwcm90bzM=
     """,
   imports = [Timestamp.protoFile]
 )

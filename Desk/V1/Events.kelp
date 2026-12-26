@@ -7,7 +7,13 @@ import Desk.V1.Claude
 import Desk.V1.Status
 import Desk.V1.Workspace
 
-type SubscribeRequest(UInt64 afterSequence as "1")
+type SubscribeRequest(
+  UInt64 afterSequence as "1",
+  /// The last event that the caller had before it read the state anew, 0 when it
+  /// had none. A Notify after it is told again, up to after_sequence: it is told
+  /// once and stands in no state, so whoever was away would never know of it.
+  UInt64 seenSequence as "2"
+)
 
 instance Described<SubscribeRequest> {
   schema() { Schema(name = "desk.v1.SubscribeRequest", file = protoFile) }
@@ -86,23 +92,24 @@ Streaming<SubscribeRequest, SubscribeResponse> eventsSubscribe =
 ProtoFile protoFile = ProtoFile(
   content = """
     ChRkZXNrL3YxL2V2ZW50cy5wcm90bxIHZGVzay52MRoUZGVzay92MS9jbGF1ZGUucHJvdG8aFGRlc2svdjEvc3RhdHVz
-    LnByb3RvGhdkZXNrL3YxL3dvcmtzcGFjZS5wcm90byI5ChBTdWJzY3JpYmVSZXF1ZXN0EiUKDmFmdGVyX3NlcXVlbmNl
-    GAEgASgEUg1hZnRlclNlcXVlbmNlIjkKEVN1YnNjcmliZVJlc3BvbnNlEiQKBWV2ZW50GAEgASgLMg4uZGVzay52MS5F
-    dmVudFIFZXZlbnQiTwoJVGV4dERlbHRhEhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSFwoHaXRlbV9pZBgCIAEoCVIGaXRl
-    bUlkEhIKBHRleHQYAyABKAlSBHRleHQiRwoLSXRlbUNoYW5nZWQSFQoGdGFiX2lkGAEgASgJUgV0YWJJZBIhCgRpdGVt
-    GAIgASgLMg0uZGVzay52MS5JdGVtUgRpdGVtIjgKC1NoZWxsT3V0cHV0EhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSEgoE
-    ZGF0YRgCIAEoDFIEZGF0YSJBCgtTaGVsbEV4aXRlZBIVCgZ0YWJfaWQYASABKAlSBXRhYklkEhsKCWV4aXRfY29kZRgC
-    IAEoBVIIZXhpdENvZGUiSQoGTm90aWZ5EhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSFAoFdGl0bGUYAiABKAlSBXRpdGxl
-    EhIKBGJvZHkYAyABKAlSBGJvZHkiJQoMSGlzdG9yeVJlc2V0EhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQiCAoGUmVzeW5j
-    IsMECgVFdmVudBIaCghzZXF1ZW5jZRgBIAEoBFIIc2VxdWVuY2USOgoJd29ya3NwYWNlGAIgASgLMhouZGVzay52MS5X
-    b3Jrc3BhY2VTbmFwc2hvdEgAUgl3b3Jrc3BhY2USPAoMY2xhdWRlX3N0YXRlGAMgASgLMhcuZGVzay52MS5DbGF1ZGVU
-    YWJTdGF0ZUgAUgtjbGF1ZGVTdGF0ZRIqCgRpdGVtGAQgASgLMhQuZGVzay52MS5JdGVtQ2hhbmdlZEgAUgRpdGVtEjMK
-    CnRleHRfZGVsdGEYBSABKAsyEi5kZXNrLnYxLlRleHREZWx0YUgAUgl0ZXh0RGVsdGESOQoMc2hlbGxfb3V0cHV0GAYg
-    ASgLMhQuZGVzay52MS5TaGVsbE91dHB1dEgAUgtzaGVsbE91dHB1dBI5CgxzaGVsbF9leGl0ZWQYByABKAsyFC5kZXNr
-    LnYxLlNoZWxsRXhpdGVkSABSC3NoZWxsRXhpdGVkEjEKBnN0YXR1cxgIIAEoCzIXLmRlc2sudjEuU3RhdHVzU25hcHNo
-    b3RIAFIGc3RhdHVzEikKBm5vdGlmeRgJIAEoCzIPLmRlc2sudjEuTm90aWZ5SABSBm5vdGlmeRI8Cg1oaXN0b3J5X3Jl
-    c2V0GAogASgLMhUuZGVzay52MS5IaXN0b3J5UmVzZXRIAFIMaGlzdG9yeVJlc2V0EikKBnJlc3luYxgLIAEoCzIPLmRl
-    c2sudjEuUmVzeW5jSABSBnJlc3luY0IGCgRraW5kYgZwcm90bzM=
+    LnByb3RvGhdkZXNrL3YxL3dvcmtzcGFjZS5wcm90byJeChBTdWJzY3JpYmVSZXF1ZXN0EiUKDmFmdGVyX3NlcXVlbmNl
+    GAEgASgEUg1hZnRlclNlcXVlbmNlEiMKDXNlZW5fc2VxdWVuY2UYAiABKARSDHNlZW5TZXF1ZW5jZSI5ChFTdWJzY3Jp
+    YmVSZXNwb25zZRIkCgVldmVudBgBIAEoCzIOLmRlc2sudjEuRXZlbnRSBWV2ZW50Ik8KCVRleHREZWx0YRIVCgZ0YWJf
+    aWQYASABKAlSBXRhYklkEhcKB2l0ZW1faWQYAiABKAlSBml0ZW1JZBISCgR0ZXh0GAMgASgJUgR0ZXh0IkcKC0l0ZW1D
+    aGFuZ2VkEhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSIQoEaXRlbRgCIAEoCzINLmRlc2sudjEuSXRlbVIEaXRlbSI4CgtT
+    aGVsbE91dHB1dBIVCgZ0YWJfaWQYASABKAlSBXRhYklkEhIKBGRhdGEYAiABKAxSBGRhdGEiQQoLU2hlbGxFeGl0ZWQS
+    FQoGdGFiX2lkGAEgASgJUgV0YWJJZBIbCglleGl0X2NvZGUYAiABKAVSCGV4aXRDb2RlIkkKBk5vdGlmeRIVCgZ0YWJf
+    aWQYASABKAlSBXRhYklkEhQKBXRpdGxlGAIgASgJUgV0aXRsZRISCgRib2R5GAMgASgJUgRib2R5IiUKDEhpc3RvcnlS
+    ZXNldBIVCgZ0YWJfaWQYASABKAlSBXRhYklkIggKBlJlc3luYyLDBAoFRXZlbnQSGgoIc2VxdWVuY2UYASABKARSCHNl
+    cXVlbmNlEjoKCXdvcmtzcGFjZRgCIAEoCzIaLmRlc2sudjEuV29ya3NwYWNlU25hcHNob3RIAFIJd29ya3NwYWNlEjwK
+    DGNsYXVkZV9zdGF0ZRgDIAEoCzIXLmRlc2sudjEuQ2xhdWRlVGFiU3RhdGVIAFILY2xhdWRlU3RhdGUSKgoEaXRlbRgE
+    IAEoCzIULmRlc2sudjEuSXRlbUNoYW5nZWRIAFIEaXRlbRIzCgp0ZXh0X2RlbHRhGAUgASgLMhIuZGVzay52MS5UZXh0
+    RGVsdGFIAFIJdGV4dERlbHRhEjkKDHNoZWxsX291dHB1dBgGIAEoCzIULmRlc2sudjEuU2hlbGxPdXRwdXRIAFILc2hl
+    bGxPdXRwdXQSOQoMc2hlbGxfZXhpdGVkGAcgASgLMhQuZGVzay52MS5TaGVsbEV4aXRlZEgAUgtzaGVsbEV4aXRlZBIx
+    CgZzdGF0dXMYCCABKAsyFy5kZXNrLnYxLlN0YXR1c1NuYXBzaG90SABSBnN0YXR1cxIpCgZub3RpZnkYCSABKAsyDy5k
+    ZXNrLnYxLk5vdGlmeUgAUgZub3RpZnkSPAoNaGlzdG9yeV9yZXNldBgKIAEoCzIVLmRlc2sudjEuSGlzdG9yeVJlc2V0
+    SABSDGhpc3RvcnlSZXNldBIpCgZyZXN5bmMYCyABKAsyDy5kZXNrLnYxLlJlc3luY0gAUgZyZXN5bmNCBgoEa2luZGIG
+    cHJvdG8z
     """,
   imports = [Claude.protoFile, Status.protoFile, Workspace.protoFile]
 )

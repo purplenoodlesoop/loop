@@ -167,7 +167,9 @@ Array<Route<r>> _telling(Chan<Array<Event>> streams, Chan<_Asked> asked, fn[Call
       after()
     }),
     Server.unary(Status.statusGetStatus, (_, _) -> GetStatusResponse(
-      status = Some(StatusSnapshot(usage = Some(Usage(...usage, windows)), signIn = None)),
+      status = Some(
+        StatusSnapshot(usage = Some(Usage(...usage, windows)), signIn = None, claudeCheck = None)
+      ),
       sequence = 0
     )),
     Server.unary(Workspace.workspaceGet, (_, _) ->
@@ -200,7 +202,7 @@ aMachineTellsWhatHappensOnItsTabs[Test, Go, Async]() {
   state = Claude.ClaudeTabState(...blank, tabId = "t")
   Usage usage = Samples.blank()
   stopped = Usage(...usage, sendsStoppedUntil = Some(Timestamp(seconds = 1, nanos = 0)))
-  status = StatusSnapshot(usage = Some(stopped), signIn = None)
+  status = StatusSnapshot(usage = Some(stopped), signIn = None, claudeCheck = None)
   streams.send([
     _missed(40),
     _item(41, AssistantText(assistantText = "I look.")),

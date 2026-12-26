@@ -152,7 +152,7 @@ _listen[Calling, State<UInt64>, r](
   fn[Async, r](Signal) tell
 ) {
   last = State.get()
-  request = SubscribeRequest(afterSequence = if last == 0 { 0 } else { last - 1 })
+  request = SubscribeRequest(afterSequence = if last == 0 { 0 } else { last - 1 }, seenSequence = 0)
   _ = runState(False, () -> desk.receive(
     Events.eventsSubscribe,
     request,

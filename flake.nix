@@ -12,7 +12,7 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     core-flake = {
-      url = "github:purplenoodlesoop/core-flake";
+      url = "github:purplenoodlesoop/core-flake/504de195d908bc0dd0c6f0b73f60efedeb7aead0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     kelp.url = "github:purplenoodlesoop/kelp/5e7ded4732ffac2fc49ac4fb0621d0a574ab69c8";
@@ -33,6 +33,7 @@
 
       perSystem.imports = with nixosModules; [
         tasks
+        ci
         ./nix/kelp.nix
         ./nix/tasks.nix
         ./nix/module-check.nix

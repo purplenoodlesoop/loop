@@ -36,6 +36,28 @@ let
         kelp fmt "$out"
       '';
 
+  # The modules that have tests, by the names of their checks.
+  tested = lib.unique (
+    map (
+      name:
+      lib.concatStringsSep "." (
+        lib.filter (word: lib.match "[A-Z].*" word != null) (
+          lib.splitString "." (lib.removeSuffix "-other" name)
+        )
+      )
+    ) (lib.filter (name: lib.match "[A-Z].*" name != null) (lib.attrNames project.checks.${system}))
+  );
+
+  # loop is installed as a release build.
+  releaseTests = lib.listToAttrs (
+    map (
+      module:
+      lib.nameValuePair "release-${module}" (
+        lib.getAttrFromPath (lib.splitString "." module) project.legacyPackages.${system}.test.release
+      )
+    ) tested
+  );
+
   committed = lib.fileset.toSource {
     root = ../.;
     fileset = ../Desk/V1;
@@ -56,24 +78,31 @@ in
   # nix build .#check, .#test.<Module> and .#doc, as in every project of Kelp.
   flake.output.legacyPackages = project.legacyPackages.${system};
 
-  flake.output.checks = project.checks.${system} // {
-    # loop is installed as a release build.
-    release-tests = project.legacyPackages.${system}.test.release;
-
-    messages = pkgs.runCommandLocal "desk-messages-check" { } ''
-      diff -ru ${committed}/Desk/V1 ${messages}/Desk/V1 || {
-        echo "desk's messages changed: nix run .#messages"
-        exit 1
-      }
-      touch "$out"
-    '';
-
-    nix-format = pkgs.runCommandLocal "nix-format" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
-      cd ${lib.cleanSource ../.}
-      nixfmt --check flake.nix nix/*.nix nixos/*.nix
-      touch $out
-    '';
+  # Each release test is a build of a whole program, and the trial a virtual machine.
+  ci.parts = {
+    release = lib.remove "release-Daemon.EngineTests" (lib.attrNames releaseTests);
+    release-engine = [ "release-Daemon.EngineTests" ];
+    trial = [ "trial" ];
   };
+
+  flake.output.checks =
+    project.checks.${system}
+    // releaseTests
+    // {
+      messages = pkgs.runCommandLocal "desk-messages-check" { } ''
+        diff -ru ${committed}/Desk/V1 ${messages}/Desk/V1 || {
+          echo "desk's messages changed: nix run .#messages"
+          exit 1
+        }
+        touch "$out"
+      '';
+
+      nix-format = pkgs.runCommandLocal "nix-format" { nativeBuildInputs = [ pkgs.nixfmt ]; } ''
+        cd ${lib.cleanSource ../.}
+        nixfmt --check flake.nix nix/*.nix nixos/*.nix
+        touch $out
+      '';
+    };
 
   tasks = {
     messages = {
