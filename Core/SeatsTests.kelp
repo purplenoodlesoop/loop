@@ -11,6 +11,7 @@ Seat _seat = Seat(
   hasWorked = True,
   isCut = False,
   isReminded = False,
+  satAt = Samples.morning,
   filled = 24,
   isRelieved = False,
   movedAt = Samples.morning,
@@ -45,14 +46,18 @@ whatOthersWriteReachesTheSessionOnce[Test]() {
 aLongSessionIsRelievedOnceInTheMiddleOfItsWork[Test]() {
   long = Seat(..._seat, filled = Seats.full)
   relieved = Seat(...long, isRelieved = True)
-  Test.assertEqual(
-    Hears(seat = relieved, manner = IntoTheTurn, text = Seats.relief),
-    _next(long, _held([]), Busy)
-  )
-  Test.assertEqual(GoesOn(relieved), _next(relieved, _held([]), Busy))
+  after = (Seat seat, Int minute) -> seat.next(Samples.loop, _held([]), Busy, Samples.after(minute))
+  // A long ticket has filled it as it was read.
+  Test.assertEqual(GoesOn(long), after(long, 59))
+  told = Hears(seat = relieved, manner = IntoTheTurn, text = Seats.relief)
+  Test.assertEqual(told, after(long, 60))
+  Test.assertEqual(GoesOn(relieved), after(relieved, 60))
   // A check is brought to its end.
   check = Seat(...long, column = Ticket.check)
-  Test.assertEqual([True, False, False], [long, _seat, check].map(Seats.isDueForRelief))
+  Test.assertEqual(
+    [True, False, False],
+    [long, _seat, check].map((seat) -> seat.isDueForRelief(Samples.after(60)))
+  )
 }
 
 whatAnotherSessionWritesForItReachesTheSession[Test]() {

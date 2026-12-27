@@ -26,6 +26,8 @@ type Seat(
   Bool isCut,
   /// Told once more that the ticket is still in its hands.
   Bool isReminded,
+  /// When it got the ticket, or when Loop found it there after a start of its own.
+  Instant satAt,
   /// How much of what it can keep in mind is used, in percent.
   Int filled,
   /// Told to leave the rest to a fresh one.
@@ -44,6 +46,10 @@ Duration patienceAtWork = Time.hours(4)
 
 /// From here on a fresh session costs less, as measured (SPEC.md, A quarter).
 Int full = 25
+
+/// Each has as long at least. A long ticket fills a session as it is read, and would else go from one to
+/// the next.
+Duration stint = Time.hours(1)
 
 /// What is seen of a session's tab.
 type Sight =
@@ -76,8 +82,9 @@ String reminder =
 /// To one that is full. The ticket and the worktree are all that the next one gets.
 String relief =
   "This session has grown long, and each step now costs several times what it cost at first. Finish " ++
-  "the piece that you are at and push it. Then write a `Progress:` comment from which a fresh session " ++
-  "goes on without you: what stands, what comes next, how to run and check it, what did not work, and " ++
+  "the piece that you are at and push it. Then write a `Progress:` comment. Its first sentence tells " ++
+  "the owner how far the work is, as always, and nothing of sessions, since for them nothing changes. " ++
+  "From the rest a fresh session goes on without you: what stands, what comes next, how to run and check it, what did not work, and " ++
   "what still runs. Leave the ticket in its column, unassigned, in the same step (`kb set <number> " ++
   "--assignee none --comment …`), and end your turn. A fresh session takes it at once. When less than " ++
   "an hour of work is left, finish the ticket instead."
@@ -118,7 +125,7 @@ Step next(Seat seat, User me, Page page, Sight sight, Instant now) {
     } else {
       Hears(seat = Seat(...heard, hasWorked = False), manner = AsANewTurn, text)
     }
-  } else if seat.isDueForRelief() && sight == Busy {
+  } else if seat.isDueForRelief(now) && sight == Busy {
     Hears(seat = Seat(...seat, isRelieved = True), manner = IntoTheTurn, text = relief)
   } else if !hasEnded {
     GoesOn(seat)
@@ -131,8 +138,9 @@ Step next(Seat seat, User me, Page page, Sight sight, Instant now) {
 }
 
 /// A check is short, and nobody goes on with half of one.
-Bool isDueForRelief(Seat seat) {
-  seat.filled >= full && !seat.isRelieved && seat.column == Ticket.todo
+Bool isDueForRelief(Seat seat, Instant now) {
+  isLong = seat.filled >= full && seat.satAt.elapsed(now) >= stint
+  isLong && !seat.isRelieved && seat.column == Ticket.todo
 }
 
 // Whether the last who moved or assigned it was somebody else than the session.

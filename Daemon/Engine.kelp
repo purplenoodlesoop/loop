@@ -97,12 +97,13 @@ Bool _follow[Working](Config config, Place place, Signal signal) {
       False
     },
     Filled(tab, percent) -> {
+      now = Clock.now()
       _changeSeats(place, (seat) ->
         if seat.tab == tab { Seat(...seat, filled = percent) } else { seat }
       )
       State.get().seats
         .values()
-        .any((seat) -> seat.place == place && seat.tab == tab && seat.isDueForRelief())
+        .any((seat) -> seat.place == place && seat.tab == tab && seat.isDueForRelief(now))
     },
     Used(percent) -> {
       isResting = _isUsedUp(config, place, percent)
@@ -354,6 +355,7 @@ _goOn[Working](Ticket ticket, Place place, SeatTab tab) {
       hasWorked = True,
       isCut = False,
       isReminded = False,
+      satAt = Clock.now(),
       filled = 0,
       isRelieved = tab.isRelieved,
       movedAt = Clock.now(),
@@ -383,6 +385,7 @@ _sitDown[Working](Config config, Prose prose, Ticket ticket) {
           hasWorked = False,
           isCut = False,
           isReminded = False,
+          satAt = Clock.now(),
           filled = 0,
           isRelieved = False,
           movedAt = Clock.now(),

@@ -90,7 +90,7 @@ from anything missed. It looks at least once a minute.
 - **A quarter** is where a fresh session costs less than going on, since each step pays for all that the
   session keeps in mind. Measured in Kiro in December 2026: a step takes 0.5 credits at 10 %, 0.8 at
   20 %, 1.6 at 45 % and 2.5 at 70 %, and a new session some 15 until it knows the ticket. It is told
-  once (label `relieved`). It keeps the ticket until it hands it on, and gets it back no more.
+  once (label `relieved`), and not in its first hour: a long ticket fills a session as it is read. It keeps the ticket until it hands it on, and gets it back no more.
 
 ## Desk
 

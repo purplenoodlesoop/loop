@@ -332,7 +332,8 @@ aMachineThatFailsSendsNoTicketToTheOwner[Test, Async]() {
 }
 
 aLongSessionLeavesTheRestToAFreshOne[Test, Async]() {
-  (crew, world) = _working()
+  (crew, first) = _working()
+  world = _at(first, 60)
   filled = (Int percent) -> _here(Filled(tab = TabId("tab1"), percent))
   long = TestWorld.through(_config, (crew, world), [filled(24), filled(25), filled(26), Rung])
   told = Said(tab = "tab1", manner = IntoTheTurn, text = Seats.relief)
