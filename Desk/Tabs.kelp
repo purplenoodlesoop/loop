@@ -17,6 +17,8 @@ type SeatTab(
   Slug role,
   /// Given up, so nobody continues it.
   Bool isGivenUp,
+  /// Told to leave the rest to a fresh one, so it gets its ticket no more once that is out of its hands.
+  Bool isRelieved,
   /// Out of desk's sidebar.
   Bool isHidden,
   Bool isBusy,
@@ -41,6 +43,7 @@ Option<SeatTab> _seatTab(Tab tab) {
         ticket,
         role = Slug(label("role").getOr("")),
         isGivenUp = label("continue") == Some("no"),
+        isRelieved = label("relieved") == Some("true"),
         isHidden = label("hidden") == Some("true"),
         isBusy = tab.activity == ActivityWorking || tab.activity == ActivityWaiting,
         heard = label("heard").flatMap(Int.parse).map(EventId)
@@ -104,5 +107,7 @@ Map<String, String> hasHeard(EventId id) {
 }
 
 Map<String, String> givenUp = Map.fromArray([("continue", "no"), ("hidden", "true")])
+
+Map<String, String> relieved = Map.fromArray([("relieved", "true")])
 
 Map<String, String> hidden = Map.fromArray([("hidden", "true")])

@@ -96,6 +96,14 @@ Bool _follow[Working](Config config, Place place, Signal signal) {
       )
       False
     },
+    Filled(tab, percent) -> {
+      _changeSeats(place, (seat) ->
+        if seat.tab == tab { Seat(...seat, filled = percent) } else { seat }
+      )
+      State.get().seats
+        .values()
+        .any((seat) -> seat.place == place && seat.tab == tab && seat.isDueForRelief())
+    },
     Used(percent) -> {
       isResting = _isUsedUp(config, place, percent)
       wasResting = view.any((one) -> one.isResting)
@@ -225,6 +233,10 @@ _step[Working](User me, TicketId ticket, Seat seat, Page page, Step step) {
       if _isAsked(seat, "say", Desks.say(seat.place, seat.tab, manner, text)) {
         _keep(ticket, after)
         if after.heard != seat.heard { _label(seat, Tabs.hasHeard(after.heard)) }
+        if after.isRelieved && !seat.isRelieved {
+          _label(seat, Tabs.relieved)
+          Journal.write("relief", "#${ticket.format()}")
+        }
       },
     Leaves -> _drop(ticket),
     IsStopped -> _stop(ticket, seat),
@@ -342,6 +354,8 @@ _goOn[Working](Ticket ticket, Place place, SeatTab tab) {
       hasWorked = True,
       isCut = False,
       isReminded = False,
+      filled = 0,
+      isRelieved = tab.isRelieved,
       movedAt = Clock.now(),
       heard = tab.heard.getOr(page.last())
     )
@@ -369,6 +383,8 @@ _sitDown[Working](Config config, Prose prose, Ticket ticket) {
           hasWorked = False,
           isCut = False,
           isReminded = False,
+          filled = 0,
+          isRelieved = False,
           movedAt = Clock.now(),
           heard
         )
@@ -384,7 +400,7 @@ _sitDown[Working](Config config, Prose prose, Ticket ticket) {
   }
 }
 
-// The one that had the ticket before in this column, or a new one.
+// The one that had the ticket before in this column, or a new one, also after one that was relieved.
 TabId _tab[Working, Fail<DeskError>](
   Config config,
   Prose prose,
@@ -395,12 +411,17 @@ TabId _tab[Working, Fail<DeskError>](
   machine = config.machines.get(place).orFail(Unreached("no such machine"))
   view = State.get().machines.get(place).orFail(Unreached("away"))
   before = Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column)
-  continued = before.flatMap((tab) -> {
-    said = Desks.label(place, tab.id, labels).flatMap((_) ->
-      Desks.say(place, tab.id, AsANewTurn, Briefing.again(ticket.id, ticket.column))
-    )
-    Journal.tried(said, "seat", Desks.errorMessage).map((_) -> tab.id)
-  })
+  continued = before.flatMap((tab) ->
+    if tab.isRelieved {
+      _ = Journal.tried(Desks.label(place, tab.id, Tabs.givenUp), "label", Desks.errorMessage)
+      None
+    } else {
+      said = Desks.label(place, tab.id, labels).flatMap((_) ->
+        Desks.say(place, tab.id, AsANewTurn, Briefing.again(ticket.id, ticket.column))
+      )
+      Journal.tried(said, "seat", Desks.errorMessage).map((_) -> tab.id)
+    }
+  )
   match continued {
     Some(tab) -> tab,
     None -> {

@@ -2,7 +2,7 @@
 
 import Core.Seats (Manner, Place, TabId)
 import Desk.Machines (Machine)
-import Desk.V1.Claude as Claude (Content, InterruptRequest, Priority, SendRequest, TurnState)
+import Desk.V1.Claude as Claude (Content, ContextUsage, InterruptRequest, Priority, SendRequest, TurnState)
 import Desk.V1.Events as Events (Event, Kind, SubscribeRequest)
 import Desk.V1.Status as Status (GetStatusRequest, StatusSnapshot)
 import Desk.V1.Tabs as Wire (OpenRequest, SetLabelsRequest)
@@ -10,9 +10,11 @@ import Desk.V1.Workspace as Workspace (AddProjectRequest, GetRequest, WorkspaceS
 import Lib.Protobuf (Message)
 import Lib.Rpc (Address, Calling, RpcError, Status, Unary)
 import Lib.Rpc.Client (ConnectionOver, Destination, Http1, Options, Security, Target)
+import Std.Int
 import Std.Map (Map)
 import Std.Task
 import Std.Time (Clock, Duration)
+import Std.UInt64
 
 type DeskError =
   /// Nothing is known to have been done.
@@ -112,6 +114,8 @@ type Signal =
   | Moved(TabId)
   /// Something ended what the session in the tab did: an error, a limit, a stop.
   | CutShort(TabId)
+  /// How much of what the session in the tab can keep in mind is used, in percent.
+  | Filled(TabId tab, Int percent)
   /// How much of its plan is used, in percent.
   | Used(Float)
 
@@ -180,13 +184,21 @@ _hear[Calling, State<UInt64>, r](
     Some(Events.Workspace(workspace)) -> tell(Listed(workspace)),
     Some(Item(item = changed)) ->
       changed.item.forEach((item) -> _hearItem(TabId(changed.tabId), item, tell)),
-    Some(ClaudeState(claudeState = state)) if state.turn == TurnStateFailed ->
-      tell(CutShort(TabId(state.tabId))),
+    Some(ClaudeState(claudeState = state)) -> {
+      if state.turn == TurnStateFailed { tell(CutShort(TabId(state.tabId))) }
+      state.context
+        .flatMap(_percent)
+        .forEach((percent) -> tell(Filled(tab = TabId(state.tabId), percent)))
+    },
     Some(Events.Status(status)) -> tell(Used(_usedOf(status))),
     // Events were missed.
     Some(KindResync(...)) -> tell(Listed(_workspace(desk))),
     else -> ()
   }
+}
+
+Option<Int> _percent(ContextUsage context) {
+  UInt64.divide(context.usedTokens * 100, context.maxTokens).flatMap(Int.fromUInt64)
 }
 
 _hearItem[Async, r](TabId tab, Claude.Item item, fn[Async, r](Signal) tell) {

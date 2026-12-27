@@ -199,6 +199,7 @@ Signal _stands = Reached(workspace = _tabs(ActivityWorking), used = 25.0)
 aMachineTellsWhatHappensOnItsTabs[Test, Go, Async]() {
   streams = Chan.make(2)
   Claude.ClaudeTabState blank = Samples.blank()
+  context = Some(Claude.ContextUsage(usedTokens = 51, maxTokens = 200))
   state = Claude.ClaudeTabState(...blank, tabId = "t")
   Usage usage = Samples.blank()
   stopped = Usage(...usage, sendsStoppedUntil = Some(Timestamp(seconds = 1, nanos = 0)))
@@ -209,6 +210,7 @@ aMachineTellsWhatHappensOnItsTabs[Test, Go, Async]() {
     _item(41, UserText(userText = "Go on.")),
     _item(41, Notice(notice = "The turn failed: overloaded")),
     _event(41, ClaudeState(claudeState = Claude.ClaudeTabState(...state, turn = TurnStateFailed))),
+    _event(41, ClaudeState(claudeState = Claude.ClaudeTabState(...state, context))),
     _listed(42, ActivityIdle),
     _event(43, Events.Status(status)),
     _missed(44)
@@ -220,11 +222,12 @@ aMachineTellsWhatHappensOnItsTabs[Test, Go, Async]() {
       Moved(TabId("t")),
       CutShort(TabId("t")),
       CutShort(TabId("t")),
+      Filled(tab = TabId("t"), percent = 25),
       Listed(_tabs(ActivityIdle)),
       Used(100.0),
       Listed(_tabs(ActivityWorking))
     ],
-    _signals(7, address, Desks.usual)
+    _signals(8, address, Desks.usual)
   )
 }
 

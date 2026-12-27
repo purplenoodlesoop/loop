@@ -331,6 +331,33 @@ aMachineThatFailsSendsNoTicketToTheOwner[Test, Async]() {
   Test.assertEqual((Some(Ticket.todo), False), _where(tried, 1))
 }
 
+aLongSessionLeavesTheRestToAFreshOne[Test, Async]() {
+  (crew, world) = _working()
+  filled = (Int percent) -> _here(Filled(tab = TabId("tab1"), percent))
+  long = TestWorld.through(_config, (crew, world), [filled(24), filled(25), filled(26), Rung])
+  told = Said(tab = "tab1", manner = IntoTheTurn, text = Seats.relief)
+  Test.assertEqual([told], _did(long))
+  // It is told no more after a restart, and works on.
+  (_, now) = long
+  same = World(...now, did = [])
+  anew = TestWorld.through(_config, (Engine.empty, same), [_reached(same, Here), filled(30)])
+  Test.assertEqual([], _did(anew))
+  // It leaves the ticket where it is, and its tab is still at work for a moment.
+  leaves = (World one) -> one.happens(
+    "loop",
+    Samples.waiting(1, Ticket.todo),
+    [Commented(text = "Progress: half."), Assigned(to = None)]
+  )
+  fresh = _then(anew, leaves)
+  Test.assertEqual([_newTab(2, 1)], _did(fresh))
+  (_, after) = fresh
+  Test.assertEqual(Some("true"), after.labels("tab1").get("hidden"))
+  // What comes back later is for the fresh one.
+  asked = _then(fresh, (one) -> _moves(one, "loop", 1, Ticket.todo, Ticket.you))
+  back = _then(asked, (one) -> _moves(one, "ada", 1, Ticket.you, Ticket.todo))
+  Test.assertEqual([_again("tab2", Ticket.todo)], _did(back))
+}
+
 aSessionThatHangsInItsWorkIsStoppedAfterFourHours[Test, Async]() {
   (crew, world) = _working()
   busy = TestWorld.through(_config, (crew, _at(world, 40)), [_here(Desks.Moved(TabId("tab1")))])

@@ -11,6 +11,8 @@ Seat _seat = Seat(
   hasWorked = True,
   isCut = False,
   isReminded = False,
+  filled = 24,
+  isRelieved = False,
   movedAt = Samples.morning,
   heard = EventId(1)
 )
@@ -38,6 +40,19 @@ whatOthersWriteReachesTheSessionOnce[Test]() {
     Hears(seat = Seat(...heard, hasWorked = False), manner = AsANewTurn, text),
     _next(Seat(..._seat, isReminded = True), page, Idle)
   )
+}
+
+aLongSessionIsRelievedOnceInTheMiddleOfItsWork[Test]() {
+  long = Seat(..._seat, filled = Seats.full)
+  relieved = Seat(...long, isRelieved = True)
+  Test.assertEqual(
+    Hears(seat = relieved, manner = IntoTheTurn, text = Seats.relief),
+    _next(long, _held([]), Busy)
+  )
+  Test.assertEqual(GoesOn(relieved), _next(relieved, _held([]), Busy))
+  // A check is brought to its end.
+  check = Seat(...long, column = Ticket.check)
+  Test.assertEqual([True, False, False], [long, _seat, check].map(Seats.isDueForRelief))
 }
 
 aTicketTakenAwayStopsItsSession[Test]() {

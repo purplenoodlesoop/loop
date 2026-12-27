@@ -8,7 +8,9 @@ is all that is remembered; loop and any session can stop at any moment and nothi
 1. **Seat.** An unassigned ticket in a column that is worked on gets a session, if its machine has
    room: urgent ones first on a board that has priorities, then in the board's order. One number says
    how much room a machine has.
-2. **Keep.** A ticket has one session for its life, in one tab of desk. A check has a fresh one.
+2. **Keep.** A ticket has one session, in one tab of desk, until that has grown long: at a quarter of
+   what it can keep in mind it is told to finish its piece and to leave the rest, written down on the
+   ticket, to a fresh one. A check has a fresh one, and is brought to its end.
 3. **Tell.** What somebody writes on the ticket reaches its session, also in the middle of its work.
    Taking the ticket away stops it.
 4. **Give back.** A comment of the owner on a ticket in You sends it back to its session. A ticket in
@@ -80,6 +82,11 @@ from anything missed. It looks at least once a minute.
 - **A session that is let go** is stopped and never continued (label `continue: no`), and its machine
   gets nothing new until its use is read again, two minutes at most: what stopped one session may stop
   the next, and must not do so in a circle.
+
+- **A quarter** is where a fresh session costs less than going on, since each step pays for all that the
+  session keeps in mind. Measured in Kiro in December 2026: a step takes 0.5 credits at 10 %, 0.8 at
+  20 %, 1.6 at 45 % and 2.5 at 70 %, and a new session some 15 until it knows the ticket. It is told
+  once (label `relieved`). It keeps the ticket until it hands it on, and gets it back no more.
 
 ## Desk
 
