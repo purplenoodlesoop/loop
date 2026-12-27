@@ -9,7 +9,8 @@ is all that is remembered; loop and any session can stop at any moment and nothi
    room: urgent ones first on a board that has priorities, then in the board's order. One number says
    how much room a machine has.
 2. **Keep.** A ticket has one session for its life, in one tab of desk. A check has a fresh one.
-3. **Tell.** What somebody writes on the ticket reaches its session. Taking the ticket away stops it.
+3. **Tell.** What somebody writes on the ticket reaches its session, also in the middle of its work.
+   Taking the ticket away stops it.
 4. **Give back.** A comment of the owner on a ticket in You sends it back to its session. A ticket in
    Waiting goes back when the ticket or the time that it waits for has come. One with the line
    `Waits for work: 30 min` goes back when it has rested as long and a session works on another ticket:
@@ -99,6 +100,9 @@ done are hidden, and those of checks that sent the ticket back.
   for an error of the provider, a limit, or a stop by hand or by deskd. A command that says nothing for
   four hours counts as standing still.
 - An interrupt answers when the turn has ended, so it runs beside the rest.
+- What is said into a turn is read at once by Claude Code, whose command goes on in the background, and
+  by Kiro when the command that runs is over. It is in the tab's queue until then. Another agent reads it
+  when its turn ends.
 - After a loss loop asks for the last event once more: deskd answers at once with it, or says that
   events were missed. A machine that sleeps never ends its stream, so its use of the plan is read every
   two minutes, and no answer within 15 seconds is a loss.
