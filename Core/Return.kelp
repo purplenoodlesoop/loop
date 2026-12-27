@@ -5,7 +5,8 @@ import Core.Event (Deed, Page)
 import Core.Ticket (Slug, TicketId)
 import Std.Array
 import Std.String
-import Std.Time (Instant)
+import Std.Int
+import Std.Time (Duration, Instant)
 
 /// What the ticket's body says that it waits for, a line for each.
 type Wait =
@@ -13,6 +14,9 @@ type Wait =
   | OnTickets(Array<TicketId>)
   /// `Waits until: 2026-12-24T18:30Z`.
   | Until(Instant)
+  /// `Waits for work: 30 min`: it has rested as long, and a session works on another ticket. For the
+  /// ticket whose sessions look after the others.
+  | WhileWorkRuns(Duration)
 
 /// The column that the ticket came from, and Todo when there is none.
 Slug column(Page page) {
@@ -32,12 +36,16 @@ Bool isAnswered(Page page) {
   })
 }
 
+/// How a ticket in Waiting stands: since when it rests, and whether others are worked on.
+type Rest(Instant since, Bool isWorkRunning)
+
 /// Whether all that it waits for has come. One that says nothing of it stays until somebody moves it.
-Bool isOver[r](Array<Wait> waits, Instant now, Bool fn[r](TicketId) isDone) {
+Bool isOver[r](Array<Wait> waits, Rest rest, Instant now, Bool fn[r](TicketId) isDone) {
   waits != [] &&
     waits.all((wait) -> match wait {
       OnTickets(tickets) -> tickets.all(isDone),
-      Until(time) -> time <= now
+      Until(time) -> time <= now,
+      WhileWorkRuns(least) -> rest.isWorkRunning && rest.since.elapsed(now) >= least
     })
 }
 
@@ -47,14 +55,16 @@ Bool mayRest(String body) {
 }
 
 Array<Wait> waits(String body) {
-  body
-    .lines()
-    .map(String.trim)
-    .filterMap((line) -> match (line.stripPrefix("Waits on:"), line.stripPrefix("Waits until:")) {
-      (Some(rest), _) -> _tickets(rest),
-      (_, Some(rest)) -> _time(rest),
-      else -> None
-    })
+  body.lines().map(String.trim).filterMap(_wait)
+}
+
+Option<Wait> _wait(String line) {
+  readers = [("Waits on:", _tickets), ("Waits until:", _time), ("Waits for work:", _pause)]
+  readers.filterMap(((start, read)) -> line.stripPrefix(start).flatMap(read)).get(0)
+}
+
+Option<Wait> _pause(String text) {
+  text.words().get(0).flatMap(Int.parse).map((minutes) -> WhileWorkRuns(Time.minutes(minutes)))
 }
 
 Option<Wait> _tickets(String text) {

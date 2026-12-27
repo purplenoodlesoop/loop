@@ -180,12 +180,13 @@ Bool _changes[Board, Journal](Ticket ticket, Change change) {
   Journal.tried(Board.change(ticket, change), "board", why) != None
 }
 
-_giveBack[Board, Journal, Clock](Ticket ticket) {
+_giveBack[Board, Journal, Clock, State<Crew>](Ticket ticket) {
   with page = _known(Board.page(ticket.id)).forEach()
+  rest = Return.Rest(since = page.ticket.updatedAt, isWorkRunning = State.get().seats.length() > 0)
   isDue = if ticket.column == Ticket.you {
     Return.isAnswered(page)
   } else {
-    !Return.mayRest(page.body) || Return.isOver(Return.waits(page.body), Clock.now(), _isDone)
+    !Return.mayRest(page.body) || Return.isOver(Return.waits(page.body), rest, Clock.now(), _isDone)
   }
   if isDue {
     to = Return.column(page)

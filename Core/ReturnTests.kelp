@@ -45,8 +45,9 @@ theBodySaysWhatATicketWaitsFor[Test]() {
 }
 
 aWaitIsOverWhenAllHasCome[Test]() {
+  resting = Return.Rest(since = Samples.morning, isWorkRunning = True)
   isOver = (Array<Wait> waits) ->
-    Return.isOver(waits, Samples.after(10), (ticket) -> ticket == TicketId(12))
+    Return.isOver(waits, resting, Samples.after(10), (ticket) -> ticket == TicketId(12))
   Test.assertEqual(
     [True, False, True, False, False, False],
     Functor.map(
@@ -61,6 +62,17 @@ aWaitIsOverWhenAllHasCome[Test]() {
       isOver
     )
   )
+}
+
+theOneWhoLooksAfterTheOthersIsWokenWhileTheyWork[Test]() {
+  waits = Return.waits("Look after them.\n\nWaits for work: 30 min")
+  isOver = (Int minute, Bool isWorkRunning) -> Return.isOver(
+    waits,
+    Return.Rest(since = Samples.morning, isWorkRunning),
+    Samples.after(minute),
+    (_) -> False
+  )
+  Test.assertEqual([False, True, False], [isOver(29, True), isOver(30, True), isOver(90, False)])
 }
 
 theOwnerForbidsWaitingInALine[Test]() {

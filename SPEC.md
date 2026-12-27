@@ -11,7 +11,9 @@ is all that is remembered; loop and any session can stop at any moment and nothi
 2. **Keep.** A ticket has one session for its life, in one tab of desk. A check has a fresh one.
 3. **Tell.** What somebody writes on the ticket reaches its session. Taking the ticket away stops it.
 4. **Give back.** A comment of the owner on a ticket in You sends it back to its session. A ticket in
-   Waiting goes back when the ticket or the time that it waits for has come.
+   Waiting goes back when the ticket or the time that it waits for has come. One with the line
+   `Waits for work: 30 min` goes back when it has rested as long and a session works on another ticket:
+   it is the one whose session looks after the others.
 5. **Let go.** A session that ends its turn with the ticket still in hand is told once more. When it
    ends again, or does not move for an hour (four while it is at work: one command may take as long),
    the ticket is free for a new one. When two sessions in a row let it go and left no progress, it goes
