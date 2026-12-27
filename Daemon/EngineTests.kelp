@@ -305,10 +305,10 @@ aTicketThatTwoSessionsLetGoIsForTheOwner[Test, Async]() {
   Test.assertEqual(([], (Some(Ticket.you), False)), (_did(twice), _where(twice, 1)))
   (_, after) = twice
   last = after.page(TicketId(1)).flatMap((page) -> page.events.last())
-  Test.assertEqual(
-    Some(Commented(text = Seats.asksOwner(Ticket.todo))),
-    last.map((event) -> event.deed)
-  )
+  Test.assert(last.any((event) -> match event.deed {
+    Commented(text) -> text.contains("1. Shall a new session go on with it?"),
+    else -> False
+  }))
   // An answer gives it two more.
   says = (World now) ->
     _does(now, "ada", Samples.waiting(1, Ticket.you), Commented(text = "Again."))
@@ -331,12 +331,12 @@ aMachineThatFailsSendsNoTicketToTheOwner[Test, Async]() {
   Test.assertEqual((Some(Ticket.todo), False), _where(tried, 1))
 }
 
-aSessionThatHangsIsStoppedAfterAnHour[Test, Async]() {
+aSessionThatHangsInItsWorkIsStoppedAfterFourHours[Test, Async]() {
   (crew, world) = _working()
   busy = TestWorld.through(_config, (crew, _at(world, 40)), [_here(Desks.Moved(TabId("tab1")))])
-  hour = _then(busy, (later) -> _at(later, 100))
-  Test.assertEqual([], _did(hour))
-  Test.assertEqual([Interrupted(tab = "tab1")], _did(_then(hour, (later) -> _at(later, 101))))
+  long = _then(busy, (later) -> _at(later, 280))
+  Test.assertEqual([], _did(long))
+  Test.assertEqual([Interrupted(tab = "tab1")], _did(_then(long, (later) -> _at(later, 281))))
 }
 
 aTicketInWaitingGoesBackWhenItsTimeOrItsTicketHasCome[Test, Async]() {

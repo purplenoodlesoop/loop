@@ -13,8 +13,9 @@ is all that is remembered; loop and any session can stop at any moment and nothi
 4. **Give back.** A comment of the owner on a ticket in You sends it back to its session. A ticket in
    Waiting goes back when the ticket or the time that it waits for has come.
 5. **Let go.** A session that ends its turn with the ticket still in hand is told once more. When it
-   ends again, or does not move for an hour, the ticket is free for a new one. When two sessions in a
-   row let it go, it goes to You.
+   ends again, or does not move for an hour (four while it is at work: one command may take as long),
+   the ticket is free for a new one. When two sessions in a row let it go and left no progress, it goes
+   to You, with what was last said of it and the question whether to go on.
 6. **Rest.** A machine that cannot be reached, or whose plan is nearly used up, gets nothing new.
 
 It never reads what a ticket or a comment means, and it refuses nothing that a session writes.
@@ -70,7 +71,7 @@ from anything missed. It looks at least once a minute.
   is left alone, one that is idle is told to go on, and as long as the machine is away nothing is
   decided. The label `heard` says how far the session knows the ticket's events.
 - **Two in a row** are read from the ticket's events: loop's comment on the first is there, and since
-  then nobody but `loop` did anything on the ticket and nothing moved it. A session counts when it
+  then nobody but `loop` did anything on the ticket, nothing moved it, and no comment began `Progress:`. A session counts when it
   ran, and then ended or stood still. One that could not be opened, never began, was cut short by an
   error, a limit or a stop, or ended while its machine was away, leaves no comment and does not count.
 - **A session that is let go** is stopped and never continued (label `continue: no`), and its machine
@@ -94,7 +95,7 @@ done are hidden, and those of checks that sent the ticket back.
 - A session moves when deskd tells of a new item in its conversation. An item of the kind `notice` or
   `interrupted`, or the turn state `failed`, says that something cut it short: deskd has no other sign
   for an error of the provider, a limit, or a stop by hand or by deskd. A command that says nothing for
-  an hour counts as standing still.
+  four hours counts as standing still.
 - An interrupt answers when the turn has ended, so it runs beside the rest.
 - After a loss loop asks for the last event once more: deskd answers at once with it, or says that
   events were missed. A machine that sleeps never ends its stream, so its use of the plan is read every

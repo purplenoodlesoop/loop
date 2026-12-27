@@ -81,23 +81,25 @@ aSessionThatEndsWithTheTicketIsToldOnceMore[Test]() {
 twoInARowLetATicketGoWhenNothingHappenedBetween[Test]() {
   letGo = ("loop", Commented(text = Seats.letGo))
   isAgain = (Array<(String, Deed)> since) -> Seats.isLetGoAgain(Samples.loop, _held(since))
-  Test.assertEqual([False, True, True, False, False], [
+  Test.assertEqual([False, True, True, False, False, False], [
     isAgain([]),
     isAgain([letGo, _start]),
     isAgain([_comment, letGo, _start, ("loop", Commented(text = "I began."))]),
+    isAgain([letGo, _start, ("loop", Commented(text = "Progress: half of it stands."))]),
     isAgain([letGo, _comment, _start]),
     isAgain([letGo, ("loop", Samples.moved(Ticket.check, Ticket.todo)), _start])
   ])
 }
 
-aSessionThatStandsStillForAnHourIsGivenUp[Test]() {
+aSessionThatStandsStillIsGivenUpLaterWhenItIsAtWork[Test]() {
   at = (Seat seat, Int minute, Sight sight) ->
     seat.next(Samples.loop, _held([]), sight, Samples.after(minute))
   moved = Seat(..._seat, movedAt = Samples.after(30))
   Test.assertEqual(
     [GoesOn(_seat), IsGivenUp(isToBlame = True), GoesOn(moved), GoesOn(_seat)],
-    [at(_seat, 60, Busy), at(_seat, 61, Busy), at(moved, 61, Busy), at(_seat, 61, Away)]
+    [at(_seat, 240, Busy), at(_seat, 241, Busy), at(moved, 241, Busy), at(_seat, 241, Away)]
   )
+  Test.assertEqual(IsGivenUp(isToBlame = True), at(_seat, 61, Idle))
   // It never began.
   Test.assertEqual(IsGivenUp(isToBlame = False), at(Seat(..._seat, hasWorked = False), 61, Idle))
 }

@@ -35,6 +35,9 @@ type Seat(
 /// A session that does nothing for longer is given up.
 Duration patience = Time.hours(1)
 
+/// One that is at work may be in a single command all that while, such as a whole run of the tests.
+Duration patienceAtWork = Time.hours(4)
+
 /// What is seen of a session's tab.
 type Sight =
   /// Its machine cannot be reached.
@@ -68,6 +71,7 @@ Step next(Seat seat, User me, Page page, Sight sight, Instant now) {
   isIts = page.ticket.isHeldBy(me) && page.ticket.column == seat.column
   quietSince = seat.movedAt.max(page.ticket.updatedAt)
   hasEnded = seat.hasWorked && sight != Busy
+  isStill = quietSince.elapsed(now) > if sight == Busy { patienceAtWork } else { patience }
   givenUp = IsGivenUp(isToBlame = seat.hasWorked && !seat.isCut && sight != Closed)
   heard = Seat(...seat, heard = page.last(), isReminded = False)
   if !isIts {
@@ -81,7 +85,7 @@ Step next(Seat seat, User me, Page page, Sight sight, Instant now) {
     }
   } else if sight == Away {
     GoesOn(seat)
-  } else if hasEnded && sight == Closed || quietSince.elapsed(now) > patience {
+  } else if hasEnded && sight == Closed || isStill {
     givenUp
   } else if others != [] {
     lines = String.join(others.map(_line), "\n\n")
@@ -115,11 +119,12 @@ Bool _isTakenAway(Seat seat, User me, Page page) {
 String letGo =
   "The session on this ticket stopped without handing it on. A new one takes it from here."
 
-/// Whether the session before let the ticket go too, with nobody else on the ticket and no move of it
-/// since.
+/// Whether the session before let the ticket go too, with nobody else on the ticket, no move of it and no
+/// progress since.
 Bool isLetGoAgain(User me, Page page) {
   isBreak = (Event event) -> match event.deed {
     Moved(...) -> True,
+    Commented(text) if text.startsWith(_progress) -> True,
     else -> event.user != me.name
   }
   newest = Event.newestFirst(page.events)
@@ -127,13 +132,28 @@ Bool isLetGoAgain(User me, Page page) {
   newest.slice(0, since).any((event) -> event.deed == Commented(text = letGo))
 }
 
-/// To the owner, after two of them.
-String asksOwner(Slug column) {
-  Slug(name) = column
-  "**Shall another session try this?** Two in a row stopped, or stood still for an hour, without " ++
-    "handing it on, so I open no more by myself. What they wrote is above, and what they did is in " ++
-    "the ticket's worktree and branch.\n\nA comment here sends it back to `${name}` for another try. " ++
-    "Say what should be different, or just \"again\"."
+String _progress = "Progress:"
+
+/// To the owner, after two of them that left nothing new. They read it on a phone, and know of the work
+/// only what stands here.
+String asksOwner(Page page) {
+  last = Event.newestFirst(page.events)
+    .filterMap((event) -> match event.deed {
+      Commented(text) -> text.stripPrefix(_progress),
+      else -> None
+    })
+    .get(0)
+  said = last.fold("They wrote nothing of how far it is.", (_, text) -> {
+    whole = String.join(text.words(), " ")
+    "The last word of how far it is: “${whole.slice(0, 300)}${if whole.length() > 300 { "…" } else { "" }}”"
+  })
+  "This work stands still. Two sessions in a row stopped before it was finished and left nothing new, " ++
+    "which is a fault of theirs and nothing that you have to mend.\n\n${said}\n\n" ++
+    "1. Shall a new session go on with it?\n" ++
+    "   - Go on: from what is there (recommended)\n" ++
+    "   - Leave it: nothing more is done\n\n" ++
+    "<details><summary>Details</summary>\n\nEach ended its turn twice without handing the ticket on, or " ++
+    "did nothing for hours. What they did is in the ticket's worktree and branch.\n\n</details>"
 }
 
 String _line(Event event) {
