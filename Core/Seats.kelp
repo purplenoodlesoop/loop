@@ -82,8 +82,15 @@ String relief =
   "--assignee none --comment …`), and end your turn. A fresh session takes it at once. When less than " ++
   "an hour of work is left, finish the ticket instead."
 
+/// In a comment of another session, which is Loop's user as well, for the one that has the ticket.
+String forTheSession = "For the session:"
+
 Step next(Seat seat, User me, Page page, Sight sight, Instant now) {
-  others = page.events.filter((event) -> event.id > seat.heard && event.user != me.name)
+  isForIt = (Event event) -> match event.deed {
+    Commented(text) if text.contains(forTheSession) -> True,
+    else -> event.user != me.name
+  }
+  others = page.events.filter((event) -> event.id > seat.heard && isForIt(event))
   isIts = page.ticket.isHeldBy(me) && page.ticket.column == seat.column
   quietSince = seat.movedAt.max(page.ticket.updatedAt)
   hasEnded = seat.hasWorked && sight != Busy

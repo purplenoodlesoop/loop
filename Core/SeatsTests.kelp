@@ -55,6 +55,15 @@ aLongSessionIsRelievedOnceInTheMiddleOfItsWork[Test]() {
   Test.assertEqual([True, False, False], [long, _seat, check].map(Seats.isDueForRelief))
 }
 
+whatAnotherSessionWritesForItReachesTheSession[Test]() {
+  text = "Seen from outside.\n\nFor the session: that run is dead."
+  page = _held([("loop", Commented(text))])
+  heard = Seat(..._seat, heard = EventId(2))
+  told = "New on ticket 7:\n\nloop wrote: ${text}"
+  Test.assertEqual(Hears(seat = heard, manner = IntoTheTurn, text = told), _next(_seat, page, Busy))
+  Test.assertEqual(GoesOn(heard), _next(heard, page, Busy))
+}
+
 aTicketTakenAwayStopsItsSession[Test]() {
   gone = (Ticket ticket, Array<(String, Deed)> since) ->
     _next(_seat, Samples.page(ticket, [_start] ++ since), Busy)

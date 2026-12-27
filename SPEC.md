@@ -23,7 +23,8 @@ is all that is remembered; loop and any session can stop at any moment and nothi
    to You, with what was last said of it and the question whether to go on.
 6. **Rest.** A machine that cannot be reached, or whose plan is nearly used up, gets nothing new.
 
-It never reads what a ticket or a comment means, and it refuses nothing that a session writes.
+It never reads what a ticket or a comment means, only two marks, `Progress:` and `For the session:`,
+and it refuses nothing that a session writes.
 
 ## The board
 
@@ -75,6 +76,9 @@ from anything missed. It looks at least once a minute.
 - **A restart.** Tickets that loop holds are found again by the labels of their tabs. A tab that works
   is left alone, one that is idle is told to go on, and as long as the machine is away nothing is
   decided. The label `heard` says how far the session knows the ticket's events.
+- **Who is heard.** What others than `loop` do on a ticket reaches its session. All sessions write as
+  `loop`, so what one of them writes on the ticket of another is handed over when it has the mark
+  `For the session:`.
 - **Two in a row** are read from the ticket's events: loop's comment on the first is there, and since
   then nobody but `loop` did anything on the ticket, nothing moved it, and no comment began `Progress:`. A session counts when it
   ran, and then ended or stood still. One that could not be opened, never began, was cut short by an
