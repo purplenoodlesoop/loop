@@ -2,7 +2,14 @@
 
 import Core.Seats (Manner, Place, TabId)
 import Desk.Machines (Machine)
-import Desk.V1.Claude as Claude (Content, ContextUsage, InterruptRequest, Priority, SendRequest, TurnState)
+import Desk.V1.Claude as Claude (
+  Content,
+  ContextUsage,
+  InterruptRequest,
+  Priority,
+  SendRequest,
+  TurnState
+)
 import Desk.V1.Events as Events (Event, Kind, SubscribeRequest)
 import Desk.V1.Status as Status (GetStatusRequest, StatusSnapshot)
 import Desk.V1.Tabs as Wire (OpenRequest, SetLabelsRequest)

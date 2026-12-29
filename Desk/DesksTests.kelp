@@ -8,7 +8,13 @@ import Desk.V1.Claude as Claude (Content, Priority, TurnState)
 import Desk.V1.Events as Events (Event, ItemChanged, Kind, Resync, SubscribeResponse)
 import Desk.V1.Status as Status (GetStatusResponse, StatusSnapshot, Usage, UsageWindow)
 import Desk.V1.Tabs as Wire
-import Desk.V1.Workspace as Workspace (Activity, AddProjectResponse, GetResponse, Tab, WorkspaceSnapshot)
+import Desk.V1.Workspace as Workspace (
+  Activity,
+  AddProjectResponse,
+  GetResponse,
+  Tab,
+  WorkspaceSnapshot
+)
 import Lib.Protobuf.Timestamp (Timestamp)
 import Lib.Http (Header)
 import Lib.Rpc (Address, Calling, RpcError, Status)
