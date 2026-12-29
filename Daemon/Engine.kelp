@@ -14,7 +14,6 @@ import Desk.Desks (DeskError, Desks, Signal)
 import Desk.Machines (Machine)
 import Desk.Tabs (SeatTab)
 import Desk.V1.Workspace (WorkspaceSnapshot)
-import Std.Array
 import Std.Map (Map)
 import Std.Task
 import Std.Time (Clock, Duration, Instant)

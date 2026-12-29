@@ -14,9 +14,7 @@ import Desk.Briefing (Prose)
 import Desk.Desks (DeskError, Desks)
 import Desk.Samples as DeskSamples
 import Desk.V1.Workspace as Workspace (Activity, Tab, WorkspaceSnapshot)
-import Std.Array
 import Std.Map (Map)
-import Std.String
 import Std.Task
 import Std.Time (Clock, Instant)
 

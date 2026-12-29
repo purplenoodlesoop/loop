@@ -3,7 +3,6 @@
 import Core.Ticket (Slug, Ticket)
 import Std.Array (Descending)
 import Std.Json (FromJson)
-import Std.String
 
 /// A later event has a larger one.
 type EventId(Int)

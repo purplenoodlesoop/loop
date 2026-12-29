@@ -4,7 +4,6 @@ import Core.Event (EventId, Page)
 import Core.Ticket (Slug, Ticket, TicketId, User)
 import Lib.Http (ClientOptions, Credentials, Http, HttpError, HttpStreams, Kind, Method, NoAnswer, Parts, Patience, Request)
 import Lib.Url (Url)
-import Std.Array
 import Std.Bytes
 import Std.Chan (Chan)
 import Std.Json (FromJson)

@@ -2,7 +2,6 @@
 
 import Core.Event (Deed, Event, EventId, Page)
 import Core.Ticket (Project, Slug, Ticket, TicketId, User)
-import Std.Array
 import Std.Time (Instant)
 
 User loop = User(id = 2, name = "loop")

@@ -5,10 +5,8 @@ import Core.Event (EventId)
 import Core.Seats (Sight, TabId)
 import Core.Ticket (Slug, Ticket, TicketId)
 import Desk.V1.Workspace (Activity, Tab, WorkspaceSnapshot)
-import Std.Array
 import Std.Int
 import Std.Map (Map)
-import Std.String
 
 type SeatTab(
   TabId id,

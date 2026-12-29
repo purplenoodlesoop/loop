@@ -14,7 +14,6 @@ import Lib.Rpc.Client (ConnectionOver, Destination, Http1, Options, Security, Ta
 import Std.File (FileError)
 import Std.Int
 import Std.Map (Map)
-import Std.String
 import Std.Task
 import Std.Time (Clock, Duration)
 import Std.UInt64

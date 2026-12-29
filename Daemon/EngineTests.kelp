@@ -14,7 +14,6 @@ import Desk.Samples as DeskSamples
 import Desk.V1.Workspace (WorkspaceSnapshot)
 import Lib.Rpc (Address)
 import Lib.Url (Url)
-import Std.Array
 import Std.Map (Map)
 import Std.Time (Instant)
 

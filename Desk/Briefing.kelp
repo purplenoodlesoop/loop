@@ -6,7 +6,6 @@ import Desk.V1.Tabs (NewAgent, NewClaude, Offscreen, OpenRequest, Placement, Wha
 import Lib.Rpc (Address)
 import Std.File (FileError)
 import Std.Map (Map)
-import Std.String
 
 /// What all sessions are told, those in Todo, those in Check, and besides those in an agent that is not
 /// Claude Code.

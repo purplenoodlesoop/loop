@@ -3,7 +3,6 @@
 
 import Core.Event (Deed, Page)
 import Core.Ticket (Slug, TicketId)
-import Std.Array
 import Std.String
 import Std.Int
 import Std.Time (Duration, Instant)

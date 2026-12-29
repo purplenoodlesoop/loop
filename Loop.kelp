@@ -6,7 +6,6 @@ import Daemon.Running
 import Desk.Briefing
 import Std.File
 import Std.Process
-import Std.String
 
 main[Go, Async]() {
   match Process.arguments() {

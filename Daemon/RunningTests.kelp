@@ -23,7 +23,6 @@ import Std.Bytes
 import Std.Chan (Chan)
 import Std.File (FileError)
 import Std.Map
-import Std.String
 import Std.Task
 
 // The board: ticket 7 waits in Todo until somebody takes it, and is written on once its tab works.

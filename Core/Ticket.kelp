@@ -1,8 +1,6 @@
 /// A ticket as the board sends it, and the columns that Loop knows.
 
-import Std.Array
 import Std.Int
-import Std.String
 import Std.Time (Instant)
 
 type TicketId(Int)
