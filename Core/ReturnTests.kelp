@@ -9,12 +9,16 @@ aCommentOfAHumanInYouIsAnAnswer[Test]() {
   said = (String who) -> (who, Commented(text = "Yes."))
   isAnswered = (Array<(String, Deed)> deeds) ->
     Return.isAnswered(Samples.page(Samples.waiting(1, Ticket.you), deeds))
-  Test.assertEqual([False, True, False, False], [
+  settled = ("helper", Commented(text = "For the session: that is live since 17:30."))
+  Test.assertEqual([False, True, False, False, True, False], [
     isAnswered([asked]),
     isAnswered([asked, said("ada")]),
     isAnswered([asked, said("loop"), said("helper")]),
     // An older one was an answer to something else.
-    isAnswered([said("ada"), asked])
+    isAnswered([said("ada"), asked]),
+    // Its question may have settled itself, as anybody may say.
+    isAnswered([asked, settled]),
+    isAnswered([settled, asked])
   ])
 }
 

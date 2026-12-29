@@ -13,7 +13,8 @@ is all that is remembered; loop and any session can stop at any moment and nothi
    ticket, to a fresh one. A check has a fresh one, and is brought to its end.
 3. **Tell.** What somebody writes on the ticket reaches its session, also in the middle of its work.
    Taking the ticket away stops it.
-4. **Give back.** A comment of the owner on a ticket in You sends it back to its session. A ticket in
+4. **Give back.** A comment of the owner on a ticket in You sends it back to its session, and so does
+   one marked `For the session:`, by which anybody says that the question has settled itself. A ticket in
    Waiting goes back when the ticket or the time that it waits for has come. One with the line
    `Waits for work: 30 min` goes back when it has rested as long and a session works on another ticket:
    it is the one whose session looks after the others.

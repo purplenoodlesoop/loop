@@ -1,5 +1,5 @@
-/// When a ticket that rests goes back to work: one in You when the owner has written, one in Waiting
-/// when that for which it waits has come.
+/// When a ticket that rests goes back to work: one in You when the owner has written or somebody says
+/// that the question has settled itself, one in Waiting when that for which it waits has come.
 
 import Core.Event (Deed, Page)
 import Core.Ticket (Slug, TicketId)
@@ -26,11 +26,11 @@ Slug column(Page page) {
   moves.get(0).flatMap((from) -> from).getOr(Ticket.todo)
 }
 
-/// Whether a human wrote on the ticket since it came to its column.
+/// Whether a human wrote on the ticket since it came to its column, or anybody for its session.
 Bool isAnswered(Page page) {
   entry = page.entry()
   page.events.any((event) -> match event.deed {
-    Commented(...) -> event.isByHuman && event.id > entry,
+    Commented(text) -> (event.isByHuman || text.contains(Event.forTheSession)) && event.id > entry,
     else -> False
   })
 }

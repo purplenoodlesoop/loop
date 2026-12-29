@@ -17,6 +17,9 @@ type Deed =
   | Edited(String what)
   | Other
 
+/// In a comment of another session, which is Loop's user as well, for the one that has the ticket.
+String forTheSession = "For the session:"
+
 /// `user` is the name of who did it.
 type Event(EventId id, String user, Bool isByHuman, Deed deed)
 
