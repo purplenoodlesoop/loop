@@ -10,9 +10,6 @@
     src = ../.;
     main = "Loop";
     messages = "${inputs.desk}/proto";
-    installed = "release";
-    # Its release test is a build as long as all the others together.
-    jobs.loop-engine = [ "release-Daemon.EngineTests" ];
   };
 
   board-key = task {
