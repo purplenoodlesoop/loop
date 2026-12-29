@@ -50,6 +50,7 @@ World _with(Array<Ticket> tickets) {
   World(
     board = tickets.map((ticket) -> Samples.page(ticket, [("ada", Created)])),
     desks = Map.fromArray([(Here, _nothingOpen), (_work, _nothingOpen)]),
+    isLate = False,
     machines = Map.fromArray([("app", "work\n"), ("lost", "elsewhere")]),
     now = Samples.morning,
     did = []
@@ -328,7 +329,85 @@ aMachineThatFailsSendsNoTicketToTheOwner[Test, Async]() {
   asleep = World(..._with([Samples.waiting(1, Ticket.todo)]), desks = world.desks.remove(Here))
   tries = [Rung, _here(Used(0.0)), _here(Used(0.0)), _here(Used(0.0))]
   tried = TestWorld.through(_config, (crew, asleep), tries)
-  Test.assertEqual((Some(Ticket.todo), False), _where(tried, 1))
+  // It stays in Loop's hands, since nobody knows whether a session began.
+  Test.assertEqual((Some(Ticket.todo), True), _where(tried, 1))
+}
+
+World _late(World world) {
+  World(...world, isLate = True)
+}
+
+World _inTime(World world) {
+  World(...world, isLate = False)
+}
+
+// Ticket 1 comes back from You to its session in `tab1`, which gets the message and answers too late.
+(Crew, World) _comesBackLate[Async]() {
+  asked = _then(_working(), (world) ->
+    _moves(world.works("tab1", False), "loop", 1, Ticket.todo, Ticket.you)
+  )
+  back = (World world) -> _moves(world, "ada", 1, Ticket.you, Ticket.todo)
+  _then(asked, (world) -> _late(back(world)))
+}
+
+aMessageThatIsAnsweredTooLateLeavesOneSession[Test, Async]() {
+  late = _comesBackLate()
+  Test.assertEqual(
+    ([_again("tab1", Ticket.todo)], (Some(Ticket.todo), True)),
+    (_did(late), _where(late, 1))
+  )
+  // Nothing is decided as long as deskd does not answer.
+  still = _then(late, (world) -> _at(world.works("tab1", True), 10))
+  Test.assertEqual(([], (Some(Ticket.todo), True)), (_did(still), _where(still, 1)))
+  // The session works, and hears what it may not have heard.
+  news = Said(tab = "tab1", manner = IntoTheTurn, text = "New on ticket 1:\n\nada moved it")
+  known = _then(still, _inTime)
+  Test.assertEqual(([news], (Some(Ticket.todo), True)), (_did(known), _where(known, 1)))
+  Test.assertEqual([], _did(_then(known, (world) -> _at(world, 20))))
+  // It ends as any other: told once more, in the same tab.
+  Test.assertEqual([_reminded("tab1")], _did(_then(known, (world) -> world.works("tab1", False))))
+}
+
+aMessageThatWasLostIsSaidAgainInTheSameTab[Test, Async]() {
+  known = _then(_comesBackLate(), _inTime)
+  Test.assertEqual([_again("tab1", Ticket.todo)], _did(known))
+  Test.assertEqual([], _did(_then(known, (world) -> _at(world.works("tab1", True), 10))))
+}
+
+aTicketTakenAwayBeforeTheLateAnswerStopsItsSession[Test, Async]() {
+  taken = _then(_comesBackLate(), (world) ->
+    _moves(world.works("tab1", True), "ada", 1, Ticket.todo, Ticket.you)
+  )
+  Test.assertEqual([], _did(taken))
+  Test.assertEqual([Interrupted(tab = "tab1")], _did(_then(taken, _inTime)))
+}
+
+aTabThatIsOpenedTooLateIsTheOnlyOne[Test, Async]() {
+  (crew, world) = _started(_with([]))
+  asked = World(..._with([Samples.waiting(1, Ticket.todo)]), isLate = True)
+  late = TestWorld.through(_config, (crew, World(...asked, desks = world.desks)), [Rung, Rung])
+  Test.assertEqual(([_newTab(1, 1)], (Some(Ticket.todo), True)), (_did(late), _where(late, 1)))
+  works = _then(late, (now) -> _inTime(now).works("tab1", True))
+  Test.assertEqual(([], (Some(Ticket.todo), True)), (_did(works), _where(works, 1)))
+  // One that did not get its first message is told of its ticket.
+  Test.assertEqual([_again("tab1", Ticket.todo)], _did(_then(late, _inTime)))
+}
+
+// The request is on its way still when deskd answers again.
+aTabMayComeForAWhileAfterTheAnswerWasDue[Test, Async]() {
+  (crew, world) = _started(_with([]))
+  asked = World(..._with([Samples.waiting(1, Ticket.todo)]), desks = world.desks, isLate = True)
+  (after, opened) = TestWorld.through(_config, (crew, asked), [Rung])
+  coming = _then((after, opened), (now) -> _inTime(World(...now, desks = world.desks)))
+  Test.assertEqual(([], (Some(Ticket.todo), True)), (_did(coming), _where(coming, 1)))
+  (waiting, now) = coming
+  Test.assertEqual(Some(Samples.after(2)), waiting.wakes())
+  // It comes, and deskd tells so.
+  there = World(...now, desks = opened.works("tab1", True).desks)
+  came = TestWorld.through(_config, (waiting, there), [_here(Listed(_shown(there, Here)))])
+  Test.assertEqual([], _did(_then(came, (later) -> _at(later, 10))))
+  // Or it does not come.
+  Test.assertEqual([_newTab(1, 1)], _did(_then(coming, (later) -> _at(later, 2))))
 }
 
 aLongSessionLeavesTheRestToAFreshOne[Test, Async]() {

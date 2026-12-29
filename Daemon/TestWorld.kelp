@@ -28,6 +28,8 @@ type World(
   Array<Page> board,
   /// One that is not here does not answer.
   Map<Place, WorkspaceSnapshot> desks,
+  /// The deskds do what they are asked, and each answer comes too late.
+  Bool isLate,
   /// What the host file of each project says.
   Map<String, String> machines,
   Instant now,
@@ -107,9 +109,13 @@ World happens(World world, String user, Ticket ticket, Array<Deed> deeds) {
 
 // The machines
 
+Result<DeskError, a> _inTime[State<World>](Result<DeskError, a> answer) {
+  if State.get().isLate { Err(Desks.Unreached("no answer within 30s")) } else { answer }
+}
+
 a _onDesks[State<World>, r](a fn[Desks, State<World>, r]() action) {
   match action() {
-    Desks.workspace(place) -> _workspace(place),
+    Desks.workspace(place) -> _inTime(_workspace(place)),
     Desks.addProject(place, folder) -> if folder.endsWith("/missing") {
       Err(Desks.Denied("no such folder"))
     } else {
@@ -120,7 +126,7 @@ a _onDesks[State<World>, r](a fn[Desks, State<World>, r]() action) {
         folder
       })
     },
-    Desks.open(place, request) -> _workspace(place).map((workspace) -> {
+    Desks.open(place, request) -> _inTime(_workspace(place).map((workspace) -> {
       Tab blank = DeskSamples.blank()
       id = "tab${_tabs(workspace).length() + 1}"
       tab = Tab(...blank, id, labels = request.labels.filter((_, value) -> value != ""))
@@ -136,16 +142,16 @@ a _onDesks[State<World>, r](a fn[Desks, State<World>, r]() action) {
         )
       )
       TabId(id)
-    }),
-    Desks.label(place, id, labels) -> _workspace(place).map((workspace) -> _put(
+    })),
+    Desks.label(place, id, labels) -> _inTime(_workspace(place).map((workspace) -> _put(
       place,
       _changed(workspace, id, (tab) ->
         Tab(...tab, labels = Map.filter(tab.labels ++ labels, (_, value) -> value != ""))
       )
-    )),
+    ))),
     Desks.say(place, TabId(tab), manner, text) -> {
       Said(tab, manner, text)._note()
-      _workspace(place).map((_) -> ())
+      _inTime(_workspace(place).map((_) -> ()))
     },
     Desks.interrupt(place, TabId(tab)) -> {
       Interrupted(tab)._note()
