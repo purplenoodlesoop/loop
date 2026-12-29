@@ -1,0 +1,66 @@
+/// The messages and methods of `desk/v1/shell.proto`, written by protoc-gen-kelp. Do not edit.
+
+import Lib.Protobuf (Described, ProtoFile, Schema)
+import Lib.Rpc (Unary)
+import Std.Bytes (Bytes)
+
+type WriteRequest(String tabId as "1", Bytes data as "2")
+
+instance Described<WriteRequest> {
+  schema() { Schema(name = "desk.v1.WriteRequest", file = protoFile) }
+}
+
+type WriteResponse
+
+instance Described<WriteResponse> {
+  schema() { Schema(name = "desk.v1.WriteResponse", file = protoFile) }
+}
+
+type ResizeTerminalRequest(String tabId as "1", UInt32 columns as "2", UInt32 rows as "3")
+
+instance Described<ResizeTerminalRequest> {
+  schema() { Schema(name = "desk.v1.ResizeTerminalRequest", file = protoFile) }
+}
+
+type ResizeTerminalResponse
+
+instance Described<ResizeTerminalResponse> {
+  schema() { Schema(name = "desk.v1.ResizeTerminalResponse", file = protoFile) }
+}
+
+type ReadRequest(String tabId as "1")
+
+instance Described<ReadRequest> {
+  schema() { Schema(name = "desk.v1.ReadRequest", file = protoFile) }
+}
+
+type ReadResponse(
+  Bytes data as "1",
+  UInt64 sequence as "2",
+  Bool exited as "3",
+  Int32 exitCode as "4"
+)
+
+instance Described<ReadResponse> {
+  schema() { Schema(name = "desk.v1.ReadResponse", file = protoFile) }
+}
+
+Unary<WriteRequest, WriteResponse> shellWrite = Unary(path = "/desk.v1.Shell/Write")
+
+Unary<ResizeTerminalRequest, ResizeTerminalResponse> shellResizeTerminal =
+  Unary(path = "/desk.v1.Shell/ResizeTerminal")
+
+Unary<ReadRequest, ReadResponse> shellRead = Unary(path = "/desk.v1.Shell/Read")
+
+/// `desk/v1/shell.proto` as protoc compiled it, for the JSON form.
+ProtoFile protoFile = ProtoFile(
+  content = """
+    ChNkZXNrL3YxL3NoZWxsLnByb3RvEgdkZXNrLnYxIjkKDFdyaXRlUmVxdWVzdBIVCgZ0YWJfaWQYASABKAlSBXRhYklk
+    EhIKBGRhdGEYAiABKAxSBGRhdGEiDwoNV3JpdGVSZXNwb25zZSJcChVSZXNpemVUZXJtaW5hbFJlcXVlc3QSFQoGdGFi
+    X2lkGAEgASgJUgV0YWJJZBIYCgdjb2x1bW5zGAIgASgNUgdjb2x1bW5zEhIKBHJvd3MYAyABKA1SBHJvd3MiGAoWUmVz
+    aXplVGVybWluYWxSZXNwb25zZSIkCgtSZWFkUmVxdWVzdBIVCgZ0YWJfaWQYASABKAlSBXRhYklkInMKDFJlYWRSZXNw
+    b25zZRISCgRkYXRhGAEgASgMUgRkYXRhEhoKCHNlcXVlbmNlGAIgASgEUghzZXF1ZW5jZRIWCgZleGl0ZWQYAyABKAhS
+    BmV4aXRlZBIbCglleGl0X2NvZGUYBCABKAVSCGV4aXRDb2RlYgZwcm90bzM=
+    """,
+  imports = []
+)

@@ -10,39 +10,28 @@
   };
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    core-flake = {
-      url = "github:purplenoodlesoop/core-flake/3e5c912f41d931113b1e507e54f2029582bdcd0c";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    kelp.url = "github:purplenoodlesoop/kelp/v0.3.0";
+    core-flake.url = "github:purplenoodlesoop/core-flake";
     # Its .proto files are what loop says to a deskd.
-    desk.url = "github:purplenoodlesoop/desk";
+    desk = {
+      url = "github:purplenoodlesoop/desk";
+      inputs.core-flake.follows = "core-flake";
+    };
     # The board of the trial (nix/trial.nix).
     agentboard = {
       url = "github:backmeupplz/agentboard";
-      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.nixpkgs.follows = "core-flake/nixpkgs";
     };
   };
 
   outputs =
-    { core-flake, ... }@inputs:
-    with core-flake;
-    lib.evalFlake {
-      specialArgs = { inherit inputs; };
-
-      perSystem.imports = with nixosModules; [
-        tasks
-        ci
-        ./nix/kelp.nix
-        ./nix/tasks.nix
-        ./nix/module-check.nix
+    inputs:
+    inputs.core-flake.lib.project {
+      inherit inputs;
+      parts = [
+        ./nix/loop.nix
+        ./nix/module.nix
         ./nix/trial.nix
       ];
-
-      topLevel.nixosModules = rec {
-        loop = import ./nixos/module.nix;
-        default = loop;
-      };
+      nixos = ./nixos/module.nix;
     };
 }

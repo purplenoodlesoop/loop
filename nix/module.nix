@@ -1,8 +1,10 @@
 # The host module, as a host with two loops evaluates it, one with skills and one without. Of NixOS
 # only the module system is there, which takes the module's units as they are given.
 {
+  check,
   pkgs,
   lib,
+  inputs,
   ...
 }:
 let
@@ -22,7 +24,7 @@ let
     (lib.evalModules {
       specialArgs = { inherit pkgs; };
       modules = [
-        ../nixos/module.nix
+        inputs.self.nixosModules.default
         {
           options = {
             systemd = {
@@ -51,7 +53,7 @@ let
   clones = unit: lib.hasInfix "git clone" unit.preStart;
 in
 {
-  flake.output.checks.module =
+  module =
     assert lib.assertMsg (
       units == [
         "loop"
@@ -67,5 +69,5 @@ in
     assert lib.assertMsg (
       !(services.loop.environment ? LOOP_SKILLS) && !(clones services.loop)
     ) "a loop without skills has some";
-    pkgs.runCommandLocal "loop-module" { } "test -s ${environment.LOOP_PROSE}/session.md && touch $out";
+    check { run = "test -s ${environment.LOOP_PROSE}/session.md"; };
 }

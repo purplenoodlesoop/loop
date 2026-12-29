@@ -1,0 +1,244 @@
+/// The messages and methods of `desk/v1/holder.proto`, written by protoc-gen-kelp. Do not edit.
+
+import Lib.Protobuf (Described, ProtoFile, Schema)
+import Lib.Rpc (BidiStreaming, Unary)
+import Std.Bytes (Bytes)
+import Std.Map (Map)
+
+type ListHeldRequest
+
+instance Described<ListHeldRequest> {
+  schema() { Schema(name = "desk.v1.ListHeldRequest", file = protoFile) }
+}
+
+type ListHeldResponse(Array<String> tabIds as "1")
+
+instance Described<ListHeldResponse> {
+  schema() { Schema(name = "desk.v1.ListHeldResponse", file = protoFile) }
+}
+
+type What = Open(OpenShell open as "1") | Input(Bytes input as "2") | Size(TerminalSize size as "3")
+
+type AttachRequest(Option<What> what)
+
+instance Described<AttachRequest> {
+  schema() { Schema(name = "desk.v1.AttachRequest", file = protoFile) }
+}
+
+type OpenShell(
+  String tabId as "1",
+  String shell as "2",
+  /// Run instead of an interactive shell when not empty.
+  String command as "3",
+  String cwd as "4",
+  Map<String, String> env as "5"
+)
+
+instance Described<OpenShell> {
+  schema() { Schema(name = "desk.v1.OpenShell", file = protoFile) }
+}
+
+type TerminalSize(UInt32 columns as "1", UInt32 rows as "2")
+
+instance Described<TerminalSize> {
+  schema() { Schema(name = "desk.v1.TerminalSize", file = protoFile) }
+}
+
+type AttachResponseWhat =
+  | Held(HeldShell held as "1")
+  | Output(Bytes output as "2")
+  /// The program in the foreground, when it changes.
+  | Foreground(String foreground as "3")
+  | Exited(Int32 exited as "4")
+
+type AttachResponse(Option<AttachResponseWhat> what)
+
+instance Described<AttachResponse> {
+  schema() { Schema(name = "desk.v1.AttachResponse", file = protoFile) }
+}
+
+type HeldShell(
+  Bytes shown as "1",
+  String foreground as "2",
+  Bool exited as "3",
+  Int32 exitCode as "4"
+)
+
+instance Described<HeldShell> {
+  schema() { Schema(name = "desk.v1.HeldShell", file = protoFile) }
+}
+
+type ReleaseRequest(String tabId as "1")
+
+instance Described<ReleaseRequest> {
+  schema() { Schema(name = "desk.v1.ReleaseRequest", file = protoFile) }
+}
+
+type ReleaseResponse
+
+instance Described<ReleaseResponse> {
+  schema() { Schema(name = "desk.v1.ReleaseResponse", file = protoFile) }
+}
+
+type ListProgramsRequest
+
+instance Described<ListProgramsRequest> {
+  schema() { Schema(name = "desk.v1.ListProgramsRequest", file = protoFile) }
+}
+
+type ListProgramsResponse(Array<String> names as "1")
+
+instance Described<ListProgramsResponse> {
+  schema() { Schema(name = "desk.v1.ListProgramsResponse", file = protoFile) }
+}
+
+type Ask =
+  | Start(StartProgram start as "1")
+  /// For its standard input.
+  | Write(Bytes write as "2")
+  /// What it said up to and with this number is not needed again.
+  | Done(UInt64 done as "3")
+
+type AttachProgramRequest(Option<Ask> ask)
+
+instance Described<AttachProgramRequest> {
+  schema() { Schema(name = "desk.v1.AttachProgramRequest", file = protoFile) }
+}
+
+type StartProgram(
+  String name as "1",
+  /// The path of the program.
+  String program as "2",
+  Array<String> arguments as "3",
+  String folder as "4",
+  /// All of its variables.
+  Map<String, String> environment as "5",
+  /// A line that begins with one of these texts may be dropped when too much
+  /// waits for a `done`, the oldest first. No other ever is, whatever is in it.
+  Array<String> expendable as "6"
+)
+
+instance Described<StartProgram> {
+  schema() { Schema(name = "desk.v1.StartProgram", file = protoFile) }
+}
+
+type News =
+  | Known(HeldProgram known as "1")
+  /// A line of its output, without its end.
+  | Line(ProgramLine line as "2")
+  /// A part of its standard error, as it came.
+  | Complaint(ProgramLine complaint as "3")
+  | End(ProgramEnd end as "4")
+
+type AttachProgramResponse(Option<News> news)
+
+instance Described<AttachProgramResponse> {
+  schema() { Schema(name = "desk.v1.AttachProgramResponse", file = protoFile) }
+}
+
+type HeldProgram(
+  /// It ran before this call.
+  Bool found as "1",
+  /// The number of the last thing it had said then.
+  UInt64 last as "2",
+  /// How many lines were dropped since the last `done`.
+  UInt64 dropped as "3"
+)
+
+instance Described<HeldProgram> {
+  schema() { Schema(name = "desk.v1.HeldProgram", file = protoFile) }
+}
+
+type ProgramLine(
+  /// Counts all that the program says, from 1.
+  UInt64 number as "1",
+  Bytes text as "2"
+)
+
+instance Described<ProgramLine> {
+  schema() { Schema(name = "desk.v1.ProgramLine", file = protoFile) }
+}
+
+type ProgramEnd(
+  UInt64 number as "1",
+  Int32 status as "2",
+  /// Why there is no status: it did not start, or a signal ended it.
+  String failure as "3"
+)
+
+instance Described<ProgramEnd> {
+  schema() { Schema(name = "desk.v1.ProgramEnd", file = protoFile) }
+}
+
+type ReleaseProgramRequest(String name as "1")
+
+instance Described<ReleaseProgramRequest> {
+  schema() { Schema(name = "desk.v1.ReleaseProgramRequest", file = protoFile) }
+}
+
+type ReleaseProgramResponse
+
+instance Described<ReleaseProgramResponse> {
+  schema() { Schema(name = "desk.v1.ReleaseProgramResponse", file = protoFile) }
+}
+
+/// The tabs a shell is held for.
+Unary<ListHeldRequest, ListHeldResponse> holderListHeld = Unary(path = "/desk.v1.Holder/ListHeld")
+
+/// One tab's shell for as long as the caller listens: the first request
+/// opens it, or finds it if it is held; the first response is what it has
+/// shown so far. The shell stays when the call ends.
+BidiStreaming<AttachRequest, AttachResponse> holderAttach =
+  BidiStreaming(path = "/desk.v1.Holder/Attach")
+
+/// Ends a tab's shell.
+Unary<ReleaseRequest, ReleaseResponse> holderRelease = Unary(path = "/desk.v1.Holder/Release")
+
+/// The programs held, by the names they were started with.
+Unary<ListProgramsRequest, ListProgramsResponse> holderListPrograms =
+  Unary(path = "/desk.v1.Holder/ListPrograms")
+
+/// One program for as long as the caller listens: the first request starts it,
+/// or finds it if it is held; the first response says which, and then comes
+/// what it said since the last `done`. The program stays when the call ends.
+BidiStreaming<AttachProgramRequest, AttachProgramResponse> holderAttachProgram =
+  BidiStreaming(path = "/desk.v1.Holder/AttachProgram")
+
+/// Ends a program: its input closes, and it is asked to end, and killed, when
+/// it stays.
+Unary<ReleaseProgramRequest, ReleaseProgramResponse> holderReleaseProgram =
+  Unary(path = "/desk.v1.Holder/ReleaseProgram")
+
+/// `desk/v1/holder.proto` as protoc compiled it, for the JSON form.
+ProtoFile protoFile = ProtoFile(
+  content = """
+    ChRkZXNrL3YxL2hvbGRlci5wcm90bxIHZGVzay52MSIRCg9MaXN0SGVsZFJlcXVlc3QiKwoQTGlzdEhlbGRSZXNwb25z
+    ZRIXCgd0YWJfaWRzGAEgAygJUgZ0YWJJZHMihgEKDUF0dGFjaFJlcXVlc3QSKAoEb3BlbhgBIAEoCzISLmRlc2sudjEu
+    T3BlblNoZWxsSABSBG9wZW4SFgoFaW5wdXQYAiABKAxIAFIFaW5wdXQSKwoEc2l6ZRgDIAEoCzIVLmRlc2sudjEuVGVy
+    bWluYWxTaXplSABSBHNpemVCBgoEd2hhdCLLAQoJT3BlblNoZWxsEhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSFAoFc2hl
+    bGwYAiABKAlSBXNoZWxsEhgKB2NvbW1hbmQYAyABKAlSB2NvbW1hbmQSEAoDY3dkGAQgASgJUgNjd2QSLQoDZW52GAUg
+    AygLMhsuZGVzay52MS5PcGVuU2hlbGwuRW52RW50cnlSA2Vudho2CghFbnZFbnRyeRIQCgNrZXkYASABKAlSA2tleRIU
+    CgV2YWx1ZRgCIAEoCVIFdmFsdWU6AjgBIjwKDFRlcm1pbmFsU2l6ZRIYCgdjb2x1bW5zGAEgASgNUgdjb2x1bW5zEhIK
+    BHJvd3MYAiABKA1SBHJvd3MimAEKDkF0dGFjaFJlc3BvbnNlEigKBGhlbGQYASABKAsyEi5kZXNrLnYxLkhlbGRTaGVs
+    bEgAUgRoZWxkEhgKBm91dHB1dBgCIAEoDEgAUgZvdXRwdXQSIAoKZm9yZWdyb3VuZBgDIAEoCUgAUgpmb3JlZ3JvdW5k
+    EhgKBmV4aXRlZBgEIAEoBUgAUgZleGl0ZWRCBgoEd2hhdCJ2CglIZWxkU2hlbGwSFAoFc2hvd24YASABKAxSBXNob3du
+    Eh4KCmZvcmVncm91bmQYAiABKAlSCmZvcmVncm91bmQSFgoGZXhpdGVkGAMgASgIUgZleGl0ZWQSGwoJZXhpdF9jb2Rl
+    GAQgASgFUghleGl0Q29kZSInCg5SZWxlYXNlUmVxdWVzdBIVCgZ0YWJfaWQYASABKAlSBXRhYklkIhEKD1JlbGVhc2VS
+    ZXNwb25zZSIVChNMaXN0UHJvZ3JhbXNSZXF1ZXN0IiwKFExpc3RQcm9ncmFtc1Jlc3BvbnNlEhQKBW5hbWVzGAEgAygJ
+    UgVuYW1lcyJ6ChRBdHRhY2hQcm9ncmFtUmVxdWVzdBItCgVzdGFydBgBIAEoCzIVLmRlc2sudjEuU3RhcnRQcm9ncmFt
+    SABSBXN0YXJ0EhYKBXdyaXRlGAIgASgMSABSBXdyaXRlEhQKBGRvbmUYAyABKARIAFIEZG9uZUIFCgNhc2sinAIKDFN0
+    YXJ0UHJvZ3JhbRISCgRuYW1lGAEgASgJUgRuYW1lEhgKB3Byb2dyYW0YAiABKAlSB3Byb2dyYW0SHAoJYXJndW1lbnRz
+    GAMgAygJUglhcmd1bWVudHMSFgoGZm9sZGVyGAQgASgJUgZmb2xkZXISSAoLZW52aXJvbm1lbnQYBSADKAsyJi5kZXNr
+    LnYxLlN0YXJ0UHJvZ3JhbS5FbnZpcm9ubWVudEVudHJ5UgtlbnZpcm9ubWVudBIeCgpleHBlbmRhYmxlGAYgAygJUgpl
+    eHBlbmRhYmxlGj4KEEVudmlyb25tZW50RW50cnkSEAoDa2V5GAEgASgJUgNrZXkSFAoFdmFsdWUYAiABKAlSBXZhbHVl
+    OgI4ASLYAQoVQXR0YWNoUHJvZ3JhbVJlc3BvbnNlEiwKBWtub3duGAEgASgLMhQuZGVzay52MS5IZWxkUHJvZ3JhbUgA
+    UgVrbm93bhIqCgRsaW5lGAIgASgLMhQuZGVzay52MS5Qcm9ncmFtTGluZUgAUgRsaW5lEjQKCWNvbXBsYWludBgDIAEo
+    CzIULmRlc2sudjEuUHJvZ3JhbUxpbmVIAFIJY29tcGxhaW50EicKA2VuZBgEIAEoCzITLmRlc2sudjEuUHJvZ3JhbUVu
+    ZEgAUgNlbmRCBgoEbmV3cyJRCgtIZWxkUHJvZ3JhbRIUCgVmb3VuZBgBIAEoCFIFZm91bmQSEgoEbGFzdBgCIAEoBFIE
+    bGFzdBIYCgdkcm9wcGVkGAMgASgEUgdkcm9wcGVkIjkKC1Byb2dyYW1MaW5lEhYKBm51bWJlchgBIAEoBFIGbnVtYmVy
+    EhIKBHRleHQYAiABKAxSBHRleHQiVgoKUHJvZ3JhbUVuZBIWCgZudW1iZXIYASABKARSBm51bWJlchIWCgZzdGF0dXMY
+    AiABKAVSBnN0YXR1cxIYCgdmYWlsdXJlGAMgASgJUgdmYWlsdXJlIisKFVJlbGVhc2VQcm9ncmFtUmVxdWVzdBISCgRu
+    YW1lGAEgASgJUgRuYW1lIhgKFlJlbGVhc2VQcm9ncmFtUmVzcG9uc2ViBnByb3RvMw==
+    """,
+  imports = []
+)

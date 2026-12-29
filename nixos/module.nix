@@ -1,3 +1,4 @@
+own:
 {
   config,
   lib,
@@ -85,6 +86,8 @@ let
 
     package = mkOption {
       type = types.package;
+      default = (own pkgs).loop;
+      defaultText = lib.literalMD "that of this flake";
       description = "The loop package, whose program `loop run` is.";
     };
 

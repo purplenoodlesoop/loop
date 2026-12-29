@@ -146,6 +146,6 @@ its default branch before each new session, which finds it by `LOOP_SKILLS`.
 
 `nix flake check`: the decisions (`Core`), the engine against a board and machines in memory
 (`Daemon/EngineTests`), the program over sockets (`Daemon/RunningTests`, `Desk/DesksTests`), the module,
-that `Desk/V1` fits desk's `.proto` files (`nix run .#messages`), and on x86_64-linux the trial
+that `Desk/V1` fits desk's `.proto` files (`nix run .#generate`), and on x86_64-linux the trial
 (`nix/trial.nix`): a virtual machine with the module that stands in the README, agentboard as it is
 published and desk, where `nix/claude.py` stands in for Claude Code. It needs KVM.

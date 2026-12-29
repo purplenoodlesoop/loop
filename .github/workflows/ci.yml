@@ -1,3 +1,4 @@
+# Written by `nix run .#generate` from the parts of the flake.
 name: ci
 
 on:
@@ -16,6 +17,6 @@ concurrency:
 
 jobs:
   check:
-    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@3e5c912f41d931113b1e507e54f2029582bdcd0c
+    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@master
     with:
-      parts: '["release", "release-engine", "rest", "trial"]'
+      parts: '["checks","loop-engine","loop-release","trial"]'
