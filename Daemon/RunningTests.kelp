@@ -112,7 +112,13 @@ Array<Rpcs.Route<r>> _desk(Chan<OpenRequest> opened, Chan<()> open, Chan<SendReq
 
 Config _config(String folder, Access access) {
   projects = "${folder}/projects"
-  here = Machine(deskd = Socket("${folder}/deskd-http.sock"), projects, agent = None, cap = 1)
+  here = Machine(
+    deskd = Socket("${folder}/deskd-http.sock"),
+    projects,
+    agent = None,
+    cap = 1,
+    keyFile = None
+  )
   Config(
     board = access.url,
     keyFile = "",

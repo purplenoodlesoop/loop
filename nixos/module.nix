@@ -161,6 +161,16 @@ let
               type = types.str;
               description = "Where that machine keeps the projects' clones.";
             };
+            keyFile = mkOption {
+              default = null;
+              example = "/var/lib/loop/work.key";
+              description = ''
+                The key that the machine's deskd knows this one by, from
+                `deskd key <address>`; the file is loop's account's alone. null when
+                that deskd asks for none.
+              '';
+              type = types.nullOr types.str;
+            };
             cap = mkOption {
               default = null;
               example = 3;

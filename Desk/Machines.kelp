@@ -16,14 +16,23 @@ type Machine(
   /// What its sessions run in, when that is not Claude Code.
   Option<Agent> agent,
   /// How many tickets it works on at once.
-  Int cap
+  Int cap,
+  /// The file with the key that its deskd knows this device by, `deskd key <host:port>`. This machine's
+  /// own needs none.
+  Option<String> keyFile
 )
 
 /// A coding agent that deskd runs, by its id there, with the model and the effort that every session
 /// starts with.
 type Agent(String id, String model, String effort)
 
-type _Written(String address, String projects, Option<Agent> agent, Option<Int> cap)
+type _Written(
+  String address,
+  String projects,
+  Option<Agent> agent,
+  Option<Int> cap,
+  Option<String> keyFile
+)
 
 type Unread = NoMachines(JsonError) | NoAddress(String)
 
@@ -43,7 +52,10 @@ Map<Place, Machine> parse[Fail<Unread>](Machine here, String others) {
     .map(((name, one)) -> {
       deskd = _programs(one.address).orFail(NoAddress(one.address))
       cap = one.cap.getOr(here.cap)
-      (There(name), Machine(deskd, projects = one.projects, agent = one.agent, cap))
+      (
+        There(name),
+        Machine(deskd, projects = one.projects, agent = one.agent, cap, keyFile = one.keyFile)
+      )
     })
   Map.fromArray([(Here, here)] ++ named)
 }
@@ -74,25 +86,34 @@ String describe(Place place) {
 }
 
 theHostsMachinesAreRead[Test]() {
-  here = Machine(deskd = Socket("/d.sock"), projects = "/projects", agent = None, cap = 4)
+  here = Machine(
+    deskd = Socket("/d.sock"),
+    projects = "/projects",
+    agent = None,
+    cap = 4,
+    keyFile = None
+  )
   read = (String text) -> try(() -> here.parse(text))
   kiro = Agent(id = "kiro", model = "opus", effort = "high")
   work = Machine(
     deskd = Host(host = "2001:db8::1", port = 7742),
     projects = "/srv",
     agent = Some(kiro),
-    cap = 2
+    cap = 2,
+    keyFile = Some("/k")
   )
   Test.assertEqual(Ok(Map.fromArray([(Here, here)])), read("{}"))
   Test.assertEqual(
     Ok(Map.fromArray([(Here, here), (There("work"), work)])),
     read(
-      "{\"work\":{\"address\":\"2001:db8::1:7741\",\"projects\":\"/srv\",\"cap\":2,\"agent\":{\"id\":\"kiro\",\"model\":\"opus\",\"effort\":\"high\"}}}"
+      "{\"work\":{\"address\":\"2001:db8::1:7741\",\"projects\":\"/srv\",\"cap\":2,\"keyFile\":\"/k\",\"agent\":{\"id\":\"kiro\",\"model\":\"opus\",\"effort\":\"high\"}}}"
     )
   )
   Test.assertEqual(
     Err(NoAddress(":7741")),
-    read("{\"work\":{\"address\":\":7741\",\"projects\":\"/srv\",\"cap\":null,\"agent\":null}}")
+    read(
+      "{\"work\":{\"address\":\":7741\",\"projects\":\"/srv\",\"cap\":null,\"keyFile\":null,\"agent\":null}}"
+    )
   )
 }
 

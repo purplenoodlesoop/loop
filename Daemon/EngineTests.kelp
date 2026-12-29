@@ -20,7 +20,8 @@ import Std.Time
 
 Place _work = There("work")
 
-Machine _own = Machine(deskd = Socket("/d.sock"), projects = "/projects", agent = None, cap = 2)
+Machine _own =
+  Machine(deskd = Socket("/d.sock"), projects = "/projects", agent = None, cap = 2, keyFile = None)
 
 Agent _kiro = Agent(id = "kiro", model = "opus", effort = "high")
 

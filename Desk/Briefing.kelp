@@ -67,7 +67,8 @@ aSessionIsToldOfItsRoleAndAnAgentOfItself[Test]() {
   prose = Prose(session = "All.", todo = "Do.", check = "Check.", agent = "Agent.")
   kiro = Agent(id = "kiro", model = "sonnet", effort = "high")
   told = (Slug column, Option<Agent> agent) -> {
-    machine = Machine(deskd = Socket("/d.sock"), projects = "/projects", agent, cap = 1)
+    machine =
+      Machine(deskd = Socket("/d.sock"), projects = "/projects", agent, cap = 1, keyFile = None)
     request = tab("p1", Empty.empty(), machine, TicketId(7), column, prose, "opus")
     (request.instructions, request.model, request.effort)
   }

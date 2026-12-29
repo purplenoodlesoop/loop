@@ -10,6 +10,7 @@ import Desk.V1.Status as Status (GetStatusResponse, StatusSnapshot, Usage, Usage
 import Desk.V1.Tabs as Wire
 import Desk.V1.Workspace as Workspace (Activity, AddProjectResponse, GetResponse, Tab, WorkspaceSnapshot)
 import Lib.Protobuf.Timestamp (Timestamp)
+import Lib.Http (Header)
 import Lib.Rpc (Address, Calling, RpcError, Status)
 import Lib.Rpc.Server (Listen, Route)
 import Lib.Unix (Callers)
@@ -75,7 +76,11 @@ a _served[Go, Async, r](
 }
 
 Map<Place, Machine> _here(Address deskd) {
-  Map.fromArray([(Here, Machine(deskd, projects = "/projects", agent = None, cap = 1))])
+  Map.fromArray([(Here, _at(deskd))])
+}
+
+Machine _at(Address deskd) {
+  Machine(deskd, projects = "/projects", agent = None, cap = 1, keyFile = None)
 }
 
 eachRequestReachesItsMethod[Test, Go, Async]() {
@@ -117,6 +122,30 @@ aRefusalSaysWhatAndWhy[Test, Go, Async]() {
     Err(Denied("invalid argument: The folder does not exist")),
     Desks.addProject(Here, "/nowhere")
   )
+}
+
+type _Asking(Header<String> deskKey)
+
+/// The key is in the file while it is, and what a deskd without it says is told.
+aDeskdOnTheNetworkGetsItsKey[Test, Go, Async]() {
+  _Asking asking = Http.headers()
+  known = (Server.Call call, String _) -> if Http.valueOf(call, asking.deskKey) != Some("a key") {
+    fail(RpcError(status = Unauthenticated, message = "deskd does not know this device"))
+  }
+  routes = _calls(Chan.make(1)).map((route) -> route.guarded(known))
+  asked = (Address address, Option<String> keyFile) -> {
+    with Desks.run(Map.fromArray([(Here, Machine(..._at(address), keyFile))]))
+    Desks.interrupt(Here, TabId("t"))
+  }
+  refused = Err(Denied("unauthenticated: deskd does not know this device"))
+  answers = try(() -> {
+    with folder = File.temporary()
+    file = "${folder}/key"
+    File.write(file, "a key\n")
+    with address = _served(routes)
+    [None, Some("${folder}/none"), Some(file)].map((keyFile) -> asked(address, keyFile))
+  })
+  Test.assertEqual(Ok([refused, refused, Ok(())]), answers)
 }
 
 noDeskdIsUnreached[Test, Go, Async]() {
@@ -184,7 +213,7 @@ Array<Signal> _signals[Go, Async](Int count, Address address, Patience patience)
   Task.race(
     () -> {
       with Time.runClock()
-      Desks.follow(address, patience, (signal) -> signals.send(signal))
+      Desks.follow(_at(address), patience, (signal) -> signals.send(signal))
       []
     },
     () -> Array.range(0, count).flatMap((_) -> match signals.receive() {

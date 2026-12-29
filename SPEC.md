@@ -128,7 +128,8 @@ done are hidden, and those of checks that sent the ticket back.
 ## Configuration
 
 `nixos/module.nix`, `services.loop`; each option says what it is. `cap` is the room of this machine and
-of each that names none; `deskd.restPercent` the use at which a machine rests; `machines` the others.
+of each that names none; `deskd.restPercent` the use at which a machine rests; `machines` the others, each
+with the file of the key that its deskd knows this machine by (`keyFile`, from `deskd key <address>`).
 `services.loop.instances.<name>` is another loop on the same host, with its own account, state, board
 and unit `loop-<name>`. deskd has to run as loop's user.
 

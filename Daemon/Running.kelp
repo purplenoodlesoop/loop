@@ -31,7 +31,7 @@ run[Go, Async](Config config, Prose prose, Access access) {
   config.machines
     .toArray()
     .forEach(((place, machine)) -> Task.start(() ->
-      Desks.follow(machine.deskd, Desks.usual, (signal) -> inputs.send(OnMachine(place, signal)))
+      Desks.follow(machine, Desks.usual, (signal) -> inputs.send(OnMachine(place, signal)))
     ))
   _ = runState(Engine.empty, () -> _own(config, prose, inputs))
 }

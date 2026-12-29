@@ -43,7 +43,8 @@ Config read[Go, Fail<ConfigError>]() {
     deskd = Socket(_text("LOOP_DESKD")),
     projects,
     agent = None,
-    cap = _parsed("LOOP_CAP", Int.parse)
+    cap = _parsed("LOOP_CAP", Int.parse),
+    keyFile = None
   )
   others = _text("LOOP_MACHINES")
   Config(
