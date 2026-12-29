@@ -58,7 +58,12 @@ The rest is for whoever changes loop.
 One task owns who works on what (`Daemon/Engine`). Whatever happens, it looks at the open columns and
 at the machines' tabs, and does what follows. What it is told is only that there is something to
 look at: the board's stream is not even read. So there is one way to start, to go on and to recover
-from anything missed. It looks at least once a minute.
+from anything missed. It is told by the board's stream, whose content but for the kind of line is not
+read, and by the machines' deskds; it asks nobody again and again. What only time brings, it looks for
+when that time comes: a session that has done nothing for too long or is due for relief, a time that a
+ticket in Waiting waits for, and after a look at which something failed 5 seconds, then twice as long
+each time, up to 5 minutes. The board says every 25 seconds that it is there; when it says nothing for
+a minute, or its stream ends, Loop opens it again and looks once.
 
 - **Whose ticket it is.** A session has its ticket while the user `loop` holds it in the column where
   the session got it. All sessions write as `loop`. When the ticket is gone, the last who moved or
@@ -134,8 +139,8 @@ with the file of the key that its deskd knows this machine by (`keyFile`, from `
 and unit `loop-<name>`. deskd has to run as loop's user.
 
 What sessions are told comes with the package's sources, so a change to it needs a deploy, and holds
-for sessions that open after it. With `skillsRepo` set, a clone of that repository follows its default
-branch by the minute, and sessions find it by `LOOP_SKILLS`.
+for sessions that open after it. With `skillsRepo` set, there is a clone of that repository, brought to
+its default branch before each new session, which finds it by `LOOP_SKILLS`.
 
 ## Checks
 

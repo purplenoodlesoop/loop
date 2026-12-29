@@ -2,12 +2,12 @@
 
 import Daemon.Board (Access)
 import Daemon.Config (Config)
-import Daemon.Engine (Input)
+import Daemon.Engine (Crew, Input)
 import Daemon.Host
 import Daemon.Journal (Journal)
 import Desk.Briefing (Prose)
 import Desk.Desks
-import Lib.Command (CommandError, Commands)
+import Lib.Command
 import Lib.Http (Http, HttpStreams)
 import Std.Chan (Chan)
 import Std.Task
@@ -21,13 +21,11 @@ run[Go, Async](Config config, Prose prose, Access access) {
   with Board.client.run()
   with access.run()
   with Command.run()
-  with Host.run(config.projects)
+  with Host.run(config.projects, config.skills)
   with Desks.run(config.machines)
   inputs = Chan.make(256)
   with Task.scope()
   Task.start(() -> _followBoard(access, inputs))
-  Task.start(() -> _everyMinute(() -> inputs.send(Rung)))
-  config.skills.forEach((skills) -> Task.start(() -> _everyMinute(() -> _refresh(skills))))
   config.machines
     .toArray()
     .forEach(((place, machine)) -> Task.start(() ->
@@ -38,28 +36,40 @@ run[Go, Async](Config config, Prose prose, Access access) {
 
 // The only task that changes the crew. A crash is a mistake in one input, and the next goes on.
 _own[Engine.Working](Config config, Prose prose, Chan<Input> inputs) {
-  with input = inputs.forEach()
-  match Task.attempt(() -> Engine.handle(config, prose, input)) {
-    Ok(_) -> (),
-    Err(crash) -> Journal.write("crash", "${crash.location}: ${crash.message}")
+  match _next(inputs) {
+    None -> (),
+    Some(input) -> {
+      match Task.attempt(() -> Engine.handle(config, prose, input)) {
+        Ok(_) -> (),
+        Err(crash) -> {
+          Journal.write("crash", "${crash.location}: ${crash.message}")
+          Engine.brokeOff()
+        }
+      }
+      _own(config, prose, inputs)
+    }
   }
 }
 
-_everyMinute[Async, Clock, r](fn[Async, Clock, r]() action) {
-  action()
-  Clock.sleep(Time.minutes(1))
-  _everyMinute(action)
-}
-
-// Brings the clone of the skills to what its remote has now.
-_refresh[Commands, Journal](String skills) {
-  pull = Command.of("git", ["-C", skills, "pull", "--quiet", "--ff-only"])
-  pulled = try(() -> pull.outputOf())
-  _ = Journal.tried(pulled, "skills", Command.errorMessage)
+// What Loop is told next, or that it is time to look again. `None` when nobody tells it anything more.
+Option<Input> _next[Clock, Async, State<Crew>](Chan<Input> inputs) {
+  match State.get().wakes() {
+    None -> inputs.receive(),
+    Some(at) -> {
+      // The host's clock may be set meanwhile, so it is read again before long.
+      rest = Clock.now().elapsed(at).max(Time.seconds(0)).min(Time.minutes(10))
+      heard =
+        Chan.select([inputs.onReceive((input) -> Some(input)), Chan.onTimeout(rest, () -> None)])
+      match heard {
+        Some(input) -> input,
+        None -> if at <= Clock.now() { Some(Rung) } else { _next(inputs) }
+      }
+    }
+  }
 }
 
 _followBoard[HttpStreams, Journal, Async, Clock](Access access, Chan<Input> inputs) {
-  ended = try(() -> access.follow(() -> inputs.send(Rung)))
+  ended = try(() -> access.follow(Time.minutes(1), () -> inputs.send(Rung)))
   Journal.write("board", match ended {
     Ok(_) -> "its stream ended",
     Err(error) -> error.errorMessage()

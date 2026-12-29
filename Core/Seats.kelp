@@ -99,9 +99,8 @@ Step next(Seat seat, User me, Page page, Sight sight, Instant now) {
   }
   others = page.events.filter((event) -> event.id > seat.heard && isForIt(event))
   isIts = page.ticket.isHeldBy(me) && page.ticket.column == seat.column
-  quietSince = seat.movedAt.max(page.ticket.updatedAt)
   hasEnded = seat.hasWorked && sight != Busy
-  isStill = quietSince.elapsed(now) > if sight == Busy { patienceAtWork } else { patience }
+  isStill = _givenUpAt(seat, sight) <= now
   givenUp = IsGivenUp(isToBlame = seat.hasWorked && !seat.isCut && sight != Closed)
   heard = Seat(...seat, heard = page.last(), isReminded = False)
   if !isIts {
@@ -134,6 +133,28 @@ Step next(Seat seat, User me, Page page, Sight sight, Instant now) {
   } else {
     reminded = Seat(...seat, hasWorked = False, isReminded = True)
     Hears(seat = reminded, manner = AsANewTurn, text = reminder)
+  }
+}
+
+// When one that does nothing any more is given up: once its time is over.
+Instant _givenUpAt(Seat seat, Sight sight) {
+  seat.movedAt.add(if sight == Busy { patienceAtWork } else { patience }).add(Time.milliseconds(1))
+}
+
+/// What happens to its ticket counts as something that the session does.
+Seat seen(Seat seat, Page page) {
+  Seat(...seat, movedAt = seat.movedAt.max(page.ticket.updatedAt))
+}
+
+/// The first moment after this one at which `next` may say something else though nothing happened. While
+/// its machine is away there is none.
+Option<Instant> wakes(Seat seat, Sight sight, Instant after) {
+  isLong = seat.filled >= full && !seat.isRelieved && seat.column == Ticket.todo
+  relieved = if isLong { [seat.satAt.add(stint)] } else { [] }
+  if sight == Away {
+    None
+  } else {
+    ([_givenUpAt(seat, sight)] ++ relieved).filter((at) -> at > after).minimum((at) -> at)
   }
 }
 

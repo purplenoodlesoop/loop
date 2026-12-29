@@ -223,6 +223,7 @@ Map<String, String> labels(World world, String id) {
 a _onHost[State<World>, r](a fn[Host, Journal, Clock, State<World>, r]() action) {
   match action() {
     Host.machineOf(Ticket.Project(name)) -> State.get().machines.get(name),
+    Host.refreshSkills() -> (),
     Journal.write(_, _) -> (),
     Clock.now() -> State.get().now,
     Clock.sleep(_) -> ()

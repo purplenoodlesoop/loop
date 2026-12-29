@@ -1,16 +1,36 @@
-/// What the host says of a project, in a file beside its clone.
+/// What the host says of a project, in a file beside its clone, and the skills of its sessions.
 
 import Core.Ticket (Project)
+import Daemon.Journal (Journal)
+import Lib.Command (Commands)
 import Std.File
+import Std.Task
+import Std.Time
 
 effect Host {
   /// The machine that the project runs on: `<project>.machine`.
-  Option<String> machineOf(Project project)
+  Option<String> machineOf(Project project),
+  /// Brings the clone of the skills, when the host has one, to what its remote has now.
+  refreshSkills()
 }
 
-/// `projects` is the folder of the clones.
-a run[Go, r](String projects, a fn[Host, r]() action) {
+/// `projects` is the folder of the clones, and `skills` the clone of the skills.
+a run[Go, Async, Commands, Journal, r](
+  String projects,
+  Option<String> skills,
+  a fn[Host, Journal, r]() action
+) {
   match action() {
+    Host.refreshSkills() -> skills.forEach(_refresh),
     Host.machineOf(Project(name)) -> try(() -> File.read("${projects}/${name}.machine")).toOption()
+  }
+}
+
+// A remote that does not answer holds nobody up for long, and the skills stay as they are.
+_refresh[Async, Commands, Journal](String skills) {
+  pull = Command.of("git", ["-C", skills, "pull", "--quiet", "--ff-only"])
+  match Task.timeout(Time.seconds(20), () -> try(() -> pull.outputOf())) {
+    Some(pulled) -> { _ = Journal.tried(pulled, "skills", Command.errorMessage) },
+    None -> Journal.write("skills", "their remote does not answer")
   }
 }

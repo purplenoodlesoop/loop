@@ -16,7 +16,7 @@ import Lib.Rpc (Address)
 import Lib.Url (Url)
 import Std.Array
 import Std.Map (Map)
-import Std.Time
+import Std.Time (Instant)
 
 Place _work = There("work")
 
@@ -403,4 +403,56 @@ aTicketThatIsNotToWaitGoesBackAtOnce[Test, Async]() {
   )
   (column, _) = _where(_started(told), 1)
   Test.assertEqual(Some(Ticket.todo), column)
+}
+
+// When Loop looks again by itself, in this state.
+Option<Instant> _wakes((Crew, World) state) {
+  (crew, _) = state
+  crew.wakes()
+}
+
+itLooksAgainWhenSomethingIsDueAndNotBefore[Test, Async]() {
+  nothing = _started(_with([Samples.waiting(1, Ticket.you)]))
+  Test.assertEqual(None, _wakes(nothing))
+  givenUp = Samples.after(240).add(Time.milliseconds(1))
+  Test.assertEqual(Some(givenUp), _wakes(_working()))
+  // What it does puts that off, and a full session is relieved before.
+  (crew, world) = _working()
+  told = [Desks.Moved(TabId("tab1")), Filled(tab = TabId("tab1"), percent = 25)]
+  full = TestWorld.through(_config, (crew, _at(world, 30)), told.map(_here))
+  Test.assertEqual(Some(Samples.after(60)), _wakes(full))
+  relieved = _then(full, (now) -> _at(now, 60))
+  Test.assertEqual(Some(Samples.after(270).add(Time.milliseconds(1))), _wakes(relieved))
+}
+
+itLooksAgainWhenTheTimeOfAWaitingTicketComes[Test, Async]() {
+  world = _with([Samples.waiting(1, Ticket.waiting)])
+  body = "Waits until: 2026-11-01T00:10Z\nWaits until: 2026-11-01T00:20Z"
+  told = World(...world, board = world.board.map((page) -> Page(...page, body)))
+  start = _started(told)
+  Test.assertEqual(Some(Samples.after(20)), _wakes(start))
+  // It is not lost when Loop is told something else in that moment.
+  (crew, later) = start
+  told20 = TestWorld.through(_config, (crew, _at(later, 21)), [_here(Desks.Moved(TabId("tab1")))])
+  Test.assertEqual(Some(Samples.after(20)), _wakes(told20))
+  back = _then(start, (now) -> _at(now, 20))
+  Test.assert(!_wakes(back).any((at) -> at < Samples.after(21)))
+  Test.assertEqual((Some(Ticket.todo), False), _where(back, 1))
+}
+
+whatFailedIsTriedAgainSoonAndThenMoreSeldom[Test, Async]() {
+  (crew, world) = _working()
+  asked = _does(world, "ada", Samples.held(1, Ticket.todo), Commented(text = "Yes."))
+  asleep = World(...asked, desks = world.desks.remove(Here))
+  look = ((Crew, World) state) -> TestWorld.through(_config, state, [Rung])
+  (first, second) = (look((crew, asleep)), look(look((crew, asleep))))
+  seconds = (Int count) -> Some(Samples.morning.add(Time.seconds(count)))
+  Test.assertEqual((seconds(5), seconds(10)), (_wakes(first), _wakes(second)))
+  (still, now) = second
+  back = look((still, World(...now, desks = world.desks, did = [])))
+  Test.assertEqual(
+    [Said(tab = "tab1", manner = IntoTheTurn, text = "New on ticket 1:\n\nada wrote: Yes.")],
+    _did(back)
+  )
+  Test.assertEqual(Some(Samples.after(240).add(Time.milliseconds(1))), _wakes(back))
 }

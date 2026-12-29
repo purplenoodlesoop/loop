@@ -17,11 +17,11 @@ import Desk.V1.Workspace (WorkspaceSnapshot)
 import Std.Array
 import Std.Map (Map)
 import Std.Task
-import Std.Time (Clock)
+import Std.Time (Clock, Duration, Instant)
 
 /// What the engine is told.
 type Input =
-  /// Something happened on the board, or a minute has passed.
+  /// Something happened on the board, or it is time to look again.
   | Rung
   | OnMachine(Place place, Signal signal)
 
@@ -36,12 +36,48 @@ type Crew(
   Map<TicketId, Seat> seats,
   Map<Place, View> machines,
   /// Tickets whose project names a machine that the host does not have, which is told once.
-  Array<TicketId> nowhere
+  Array<TicketId> nowhere,
+  /// When Loop last looked. What was due by then is done.
+  Instant lookedAt,
+  /// When the time comes that a ticket in Waiting waits for.
+  Array<Instant> returns,
+  /// How many looks in a row could not do all that they wanted, and when it is tried again.
+  Int failures,
+  Option<Instant> retry
 )
 
 type Working = [Board, Desks, Host, Journal, Clock, Async, State<Crew>]
 
-Crew empty = Crew(seats = Empty.empty(), machines = Empty.empty(), nowhere = [])
+Crew empty = Crew(
+  seats = Empty.empty(),
+  machines = Empty.empty(),
+  nowhere = [],
+  lookedAt = Time.fromUnix(0),
+  returns = [],
+  failures = 0,
+  retry = None
+)
+
+/// When Loop looks again if it is told nothing until then, which may be in the past. `None`: not
+/// before it is told something.
+Option<Instant> wakes(Crew crew) {
+  seats = crew.seats.values().filterMap((seat) -> seat.wakes(crew._sight(seat), crew.lookedAt))
+  returns = crew.returns.filter((at) -> at > crew.lookedAt)
+  retry = crew.retry.fold([], (_, at) -> [at])
+  (seats ++ returns ++ retry).minimum((at) -> at)
+}
+
+/// A look that a mistake of Loop's own broke off is done again as one that failed.
+brokeOff[Clock, State<Crew>]() {
+  _again(State.get().failures)
+}
+
+_again[Clock, State<Crew>](Int before) {
+  now = Clock.now()
+  State.update((crew) ->
+    Crew(...crew, failures = before + 1, retry = Some(now.add(_pause(before))))
+  )
+}
 
 handle[Working](Config config, Prose prose, Input input) {
   match input {
@@ -165,6 +201,24 @@ _setResting[Journal, State<Crew>](Place place, Bool isResting) {
 // The board
 
 _look[Working](Config config, Prose prose) {
+  before = State.get().failures
+  now = Clock.now()
+  State.update((crew) -> Crew(...crew, lookedAt = now, returns = [], retry = None))
+  _lookOnce(config, prose)
+  // What went wrong now has added itself.
+  if State.get().failures == before {
+    State.update((crew) -> Crew(...crew, failures = 0))
+  } else {
+    _again(before)
+  }
+}
+
+// 5 seconds, and twice as long after each that failed too, up to about 5 minutes.
+Duration _pause(Int failures) {
+  Time.seconds([5, 10, 20, 40, 80, 160].get(failures).getOr(300))
+}
+
+_lookOnce[Working](Config config, Prose prose) {
   read = try(() -> (
     me = Board.me().orRaise(),
     resting = Board.tickets(Ticket.you).orRaise() ++ Board.tickets(Ticket.waiting).orRaise(),
@@ -178,24 +232,36 @@ _look[Working](Config config, Prose prose) {
   _tidy(board.worked ++ board.resting)
 }
 
+// The value, or a line of why, and the look is done again soon.
+Option<a> _tried[Journal, State<Crew>](Result<e, a> result, String kind, String fn(e) why) {
+  match Journal.tried(result, kind, why) {
+    None -> {
+      State.update((crew) -> Crew(...crew, failures = crew.failures + 1))
+      None
+    },
+    else value -> value
+  }
+}
+
 // The value, or a line of why the board did not give it.
-Option<a> _known[Journal](Result<BoardError, a> answer) {
-  Journal.tried(answer, "board", Board.errorMessage)
+Option<a> _known[Journal, State<Crew>](Result<BoardError, a> answer) {
+  _tried(answer, "board", Board.errorMessage)
 }
 
 // Whether the board did it.
-Bool _changes[Board, Journal](Ticket ticket, Change change) {
+Bool _changes[Board, Journal, State<Crew>](Ticket ticket, Change change) {
   why = (BoardError error) -> "#${ticket.id.format()}: ${error.errorMessage()}"
-  Journal.tried(Board.change(ticket, change), "board", why) != None
+  _tried(Board.change(ticket, change), "board", why) != None
 }
 
 _giveBack[Board, Journal, Clock, State<Crew>](Ticket ticket) {
   with page = _known(Board.page(ticket.id)).forEach()
   rest = Return.Rest(since = page.ticket.updatedAt, isWorkRunning = State.get().seats.length() > 0)
+  waits = Return.waits(page.body)
   isDue = if ticket.column == Ticket.you {
     Return.isAnswered(page)
   } else {
-    !Return.mayRest(page.body) || Return.isOver(Return.waits(page.body), rest, Clock.now(), _isDone)
+    !Return.mayRest(page.body) || Return.isOver(waits, rest, Clock.now(), _isDone)
   }
   if isDue {
     to = Return.column(page)
@@ -203,11 +269,14 @@ _giveBack[Board, Journal, Clock, State<Crew>](Ticket ticket) {
       Slug(name) = to
       Journal.write("back", "#${ticket.id.format()} to ${name}")
     }
+  } else if ticket.column != Ticket.you {
+    with at = Return.wakes(waits, rest.since).forEach()
+    State.update((crew) -> Crew(...crew, returns = crew.returns ++ [at]))
   }
 }
 
 // One that was deleted holds nothing up.
-Bool _isDone[Board, Journal](TicketId ticket) {
+Bool _isDone[Board, Journal, State<Crew>](TicketId ticket) {
   match Board.page(ticket) {
     Err(Declined(status = 404, ...)) -> True,
     else answer -> _known(answer).any((page) -> page.ticket.column == Ticket.done)
@@ -220,9 +289,10 @@ _attend[Working](User me, TicketId ticket, Seat seat) {
   match Board.page(ticket) {
     // It was deleted.
     Err(Declined(status = 404, ...)) -> _stop(ticket, seat),
-    else answer -> _known(answer).forEach((page) ->
-      _step(me, ticket, seat, page, seat.next(me, page, State.get()._sight(seat), Clock.now()))
-    )
+    else answer -> _known(answer).forEach((page) -> {
+      seen = seat.seen(page)
+      _step(me, ticket, seen, page, seen.next(me, page, State.get()._sight(seat), Clock.now()))
+    })
   }
 }
 
@@ -273,13 +343,13 @@ _stop[Desks, Journal, Async, State<Crew>](TicketId ticket, Seat seat) {
   Task.start(() -> { _ = _isAsked(seat, "stop", Desks.interrupt(seat.place, seat.tab)) })
 }
 
-_label[Desks, Journal](Seat seat, Map<String, String> labels) {
+_label[Desks, Journal, State<Crew>](Seat seat, Map<String, String> labels) {
   _ = _isAsked(seat, "label", Desks.label(seat.place, seat.tab, labels))
 }
 
-Bool _isAsked[Journal](Seat seat, String kind, Result<DeskError, ()> answer) {
+Bool _isAsked[Journal, State<Crew>](Seat seat, String kind, Result<DeskError, ()> answer) {
   TabId(tab) = seat.tab
-  Journal.tried(answer, kind, (error) -> "${tab}: ${error.errorMessage()}") != None
+  _tried(answer, kind, (error) -> "${tab}: ${error.errorMessage()}") != None
 }
 
 // Sitting down
@@ -396,7 +466,7 @@ _sitDown[Working](Config config, Prose prose, Ticket ticket) {
       Journal.write("seat", "#${number} ${column} in ${id}")
     },
     Err(error) -> {
-      Journal.write("seat", "#${number}: ${error.errorMessage()}")
+      _ = _tried(Err(error), "seat", (why) -> "#${number}: ${why.errorMessage()}")
       _ = _changes(ticket, Change(to = None, holder = Nobody, comment = ""))
       _setResting(place, True)
     }
@@ -416,18 +486,20 @@ TabId _tab[Working, Fail<DeskError>](
   before = Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column)
   continued = before.flatMap((tab) ->
     if tab.isRelieved {
-      _ = Journal.tried(Desks.label(place, tab.id, Tabs.givenUp), "label", Desks.errorMessage)
+      _ = _tried(Desks.label(place, tab.id, Tabs.givenUp), "label", Desks.errorMessage)
       None
     } else {
       said = Desks.label(place, tab.id, labels).flatMap((_) ->
         Desks.say(place, tab.id, AsANewTurn, Briefing.again(ticket.id, ticket.column))
       )
-      Journal.tried(said, "seat", Desks.errorMessage).map((_) -> tab.id)
+      _tried(said, "seat", Desks.errorMessage).map((_) -> tab.id)
     }
   )
   match continued {
     Some(tab) -> tab,
     None -> {
+      // They may be new, and this session is the next to read them.
+      if place == Here { Host.refreshSkills() }
       project = _project(place, machine, view.workspace, ticket)
       orRaise(Desks.open(
         place,
@@ -463,6 +535,6 @@ _tidy[Desks, Journal, State<Crew>](Array<Ticket> open) {
   State.get().machines
     .toArray()
     .forEach(((place, view)) -> Tabs.finished(Tabs.all(view.workspace), open).forEach((tab) -> {
-      _ = Journal.tried(Desks.label(place, tab, Tabs.hidden), "label", Desks.errorMessage)
+      _ = _tried(Desks.label(place, tab, Tabs.hidden), "label", Desks.errorMessage)
     }))
 }

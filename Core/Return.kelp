@@ -49,6 +49,16 @@ Bool isOver[r](Array<Wait> waits, Rest rest, Instant now, Bool fn[r](TicketId) i
     })
 }
 
+/// When that may be so though nothing happens: the last of the times that it waits for.
+Option<Instant> wakes(Array<Wait> waits, Instant since) {
+  times = waits.filterMap((wait) -> match wait {
+    OnTickets(_) -> None,
+    Until(time) -> Some(time),
+    WhileWorkRuns(least) -> Some(since.add(least))
+  })
+  times.maximum((at) -> at)
+}
+
 /// Whether the ticket may rest in Waiting. The owner forbids it with a line `No waiting`.
 Bool mayRest(String body) {
   !body.lines().any((line) -> _bare(line.trim()).toLower() == "no waiting")

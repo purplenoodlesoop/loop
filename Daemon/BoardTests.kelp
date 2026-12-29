@@ -1,0 +1,52 @@
+import Daemon.Board (Access, BoardError)
+import Lib.Http (HttpStreams, Method, Status)
+import Lib.Http.Server as Web (Listen)
+import Lib.Ip (Endpoint)
+import Lib.Url
+import Std.Array
+import Std.Bytes
+import Std.String
+import Std.Task
+import Std.Time
+
+Access _at(String text) {
+  match Url.parse(text) {
+    Some(url) -> Access(url, key = secret("k")),
+    None -> unreachable(text)
+  }
+}
+
+/// A part ends anywhere, and a board that says it is there tells of nothing.
+eachChangeIsHeardOnceAndNothingElse[Test, Async]() {
+  parts = [
+    ": connected\n\n",
+    "data: {\"type\"",
+    ":\"ticket\"}\n\nda",
+    "ta: {}\n\n: ping\n",
+    "\n: ping\n\n"
+  ]
+  look = () -> State.update((count) -> count + 1)
+  followed = () -> try(() -> _at("http://127.0.0.1:1").follow(Time.minutes(1), look))
+  (ended, looks) = runState(0, () -> match followed() {
+    HttpStreams.open(_, _, _) -> Ok(Http.incoming(Okay, parts.map(Bytes.fromString)))
+  })
+  Test.assertEqual((Ok(()), 3), (ended, looks))
+}
+
+aSilentStreamIsGivenUp[Test, Go, Async]() {
+  here = match Ip.parse("127.0.0.1") {
+    Some(ip) -> Plain(Endpoint(ip, port = 0)),
+    None -> unreachable("it is an address")
+  }
+  stream = Web.streaming(Get, (_, _) -> Web.inParts(Okay, (send) -> {
+    send(Bytes.fromString(": connected\n\n"))
+    Task.forever()
+  }))
+  ended = try(() -> {
+    with bound = Web.serve(here, Web.usual, [Web.at("api", [Web.at("stream", [stream])])])
+    access = Access(url = Web.url(bound), key = secret("k"))
+    with Board.client.run()
+    try(() -> access.follow(Time.milliseconds(300), () -> ()))
+  })
+  Test.assertEqual(Ok(Err(Board.Unreachable("its stream is silent"))), ended)
+}

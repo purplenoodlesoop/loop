@@ -2,10 +2,14 @@
 
 import Core.Event (EventId, Page)
 import Core.Ticket (Slug, Ticket, TicketId, User)
-import Lib.Http (ClientOptions, Credentials, Http, HttpError, HttpStreams, Kind, Method, NoAnswer, Patience, Request)
+import Lib.Http (ClientOptions, Credentials, Http, HttpError, HttpStreams, Kind, Method, NoAnswer, Parts, Patience, Request)
 import Lib.Url (Url)
+import Std.Array
+import Std.Bytes
+import Std.Chan (Chan)
 import Std.Json (FromJson)
-import Std.Time
+import Std.Task
+import Std.Time (Duration)
 
 type BoardError =
   | Unreachable(String)
@@ -115,9 +119,15 @@ BoardError _errorOf(HttpError error) {
   }
 }
 
-/// Runs the action each time that the board's stream says something, until it ends. What it says is
-/// not read: whoever hears it looks at the board.
-follow[HttpStreams, Async, Fail<BoardError>, r](Access access, fn[Async, r]() action) {
+/// Runs the action when the board's stream begins, and each time that it tells of a change, until it
+/// ends. What changed is not read: whoever hears it looks at the board. The board also says every 25
+/// seconds that it is still there. When it says nothing for as long as `silence`,
+/// the stream is given up.
+follow[HttpStreams, Async, Fail<BoardError>, r](
+  Access access,
+  Duration silence,
+  fn[Async, r]() action
+) {
   mapError(
     (NoAnswer why) -> Unreachable(Http.noAnswerMessage(why)),
     () -> {
@@ -126,7 +136,30 @@ follow[HttpStreams, Async, Fail<BoardError>, r](Access access, fn[Async, r]() ac
       if incoming.status.kindOf() != Success {
         fail(Declined(status = incoming.status.numberOf(), said = "no stream"))
       }
-      Http.forEach(incoming.parts, (_) -> action())
+      action()
+      heard = Chan.make(0)
+      Task.race(
+        () -> _changesIn(incoming.parts, () -> heard.send(()), action),
+        () -> _untilSilent(heard, silence)
+      )
     }
   )
+}
+
+// Server-Sent Events: a line that begins with `data:` is of a change, and one with a colon is none. A
+// part may end within a line.
+_changesIn[Async, Fail<NoAnswer>, r](Parts parts, fn[Async, r]() heard, fn[Async, r]() action) {
+  _ = runState(Bytes.fromArray([]), () -> Http.forEach(parts, (part) -> {
+    heard()
+    all = State.get() ++ part
+    end = all.findLastIndex(Bytes.fromString("\n")).fold(0, (_, at) -> at + 1)
+    State.update((_) -> all.slice(end, all.length()))
+    whole = all.slice(0, end).lines()
+    if whole.any((line) -> line.startsWith(Bytes.fromString("data:"))) { action() }
+  }))
+}
+
+_untilSilent[Async, Fail<BoardError>](Chan<()> heard, Duration silence) {
+  isThere = Chan.select([heard.onReceive((_) -> True), Chan.onTimeout(silence, () -> False)])
+  if isThere { _untilSilent(heard, silence) } else { fail(Unreachable("its stream is silent")) }
 }
