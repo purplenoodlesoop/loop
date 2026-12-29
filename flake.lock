@@ -87,28 +87,6 @@
         "type": "github"
       }
     },
-    "core-flake_4": {
-      "inputs": {
-        "flake-utils": "flake-utils_4",
-        "nixpkgs": [
-          "kelp",
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1789430235,
-        "narHash": "sha256-5N05lE3v/V4CZD7mJMzB7D5DgcM/uUjKrbk6tzD/PdM=",
-        "owner": "purplenoodlesoop",
-        "repo": "core-flake",
-        "rev": "42442dcecb46a326aedbdab1b08f6fad2bff987a",
-        "type": "github"
-      },
-      "original": {
-        "owner": "purplenoodlesoop",
-        "repo": "core-flake",
-        "type": "github"
-      }
-    },
     "desk": {
       "inputs": {
         "core-flake": "core-flake_2",
@@ -183,24 +161,6 @@
         "type": "github"
       }
     },
-    "flake-utils_4": {
-      "inputs": {
-        "systems": "systems_4"
-      },
-      "locked": {
-        "lastModified": 1726560853,
-        "narHash": "sha256-X6rJYSESBVr3hBoH0WbKE5KvhPU5bloyZ2L4K60/fPQ=",
-        "owner": "numtide",
-        "repo": "flake-utils",
-        "rev": "c1dfcf08411b08f6b8615f7d8971a2bfa81d5e8a",
-        "type": "github"
-      },
-      "original": {
-        "owner": "numtide",
-        "repo": "flake-utils",
-        "type": "github"
-      }
-    },
     "kelp": {
       "inputs": {
         "core-flake": "core-flake_3",
@@ -223,21 +183,20 @@
     },
     "kelp_2": {
       "inputs": {
-        "core-flake": "core-flake_4",
         "nixpkgs": "nixpkgs_3"
       },
       "locked": {
-        "lastModified": 1798215356,
-        "narHash": "sha256-34HLh756uJuy9ybyts9QxJDYZ/NUuVnP6VmOLtDNBXU=",
+        "lastModified": 1798517500,
+        "narHash": "sha256-PAaqaHsA8BKa6sVmKWB4mielIF0aqiI900cqpDvhumE=",
         "owner": "purplenoodlesoop",
         "repo": "kelp",
-        "rev": "5e7ded4732ffac2fc49ac4fb0621d0a574ab69c8",
+        "rev": "a9c4518749a67f2c68d9ca9a46d7c60a7de9a357",
         "type": "github"
       },
       "original": {
         "owner": "purplenoodlesoop",
+        "ref": "v0.3.0",
         "repo": "kelp",
-        "rev": "5e7ded4732ffac2fc49ac4fb0621d0a574ab69c8",
         "type": "github"
       }
     },
@@ -345,21 +304,6 @@
       }
     },
     "systems_3": {
-      "locked": {
-        "lastModified": 1681028828,
-        "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
-        "owner": "nix-systems",
-        "repo": "default",
-        "rev": "da67096a3b9bf56a91d16901293e51ba5b49a27e",
-        "type": "github"
-      },
-      "original": {
-        "owner": "nix-systems",
-        "repo": "default",
-        "type": "github"
-      }
-    },
-    "systems_4": {
       "locked": {
         "lastModified": 1681028828,
         "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
