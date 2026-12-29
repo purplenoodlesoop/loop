@@ -82,6 +82,12 @@ a minute, or its stream ends, Loop opens it again and looks once.
 - **A restart.** Tickets that loop holds are found again by the labels of their tabs. A tab that works
   is left alone, one that is idle is told to go on, and as long as the machine is away nothing is
   decided. The label `heard` says how far the session knows the ticket's events.
+- **A late answer.** A deskd that does not answer in time may have done what it was asked: a message
+  begins a turn, and a tab opens, before Claude Code has started and deskd answers. So the ticket stays
+  in loop's hands, the machine counts as away until its workspace is read again, and then the ticket's
+  tab is looked for by its labels. One that works has the ticket, or is stopped when somebody took the
+  ticket away; one that is idle is told again. Where there is none, it may still come for two minutes,
+  and only then another is opened. A refusal is an answer: the tab is gone, and the ticket gets a new one.
 - **Who is heard.** What others than `loop` do on a ticket reaches its session. All sessions write as
   `loop`, so what one of them writes on the ticket of another is handed over when it has the mark
   `For the session:`.

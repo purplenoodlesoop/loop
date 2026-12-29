@@ -31,14 +31,21 @@ type View(
   Bool isResting
 )
 
+/// A session that was asked for, in a tab or as a new one, and no answer came in time.
+type Asked(Ticket ticket, Place place, Instant at)
+
 type Crew(
   Map<TicketId, Seat> seats,
   Map<Place, View> machines,
+  /// Machines that gave no answer in time. They count as away until their tabs are read again.
+  Array<Place> unread,
+  /// Tickets whose session may be there or still come. They get no other until that is known.
+  Map<TicketId, Asked> unsure,
   /// Tickets whose project names a machine that the host does not have, which is told once.
   Array<TicketId> nowhere,
   /// When Loop last looked. What was due by then is done.
   Instant lookedAt,
-  /// When the time comes that a ticket in Waiting waits for.
+  /// When the time comes that a ticket in Waiting waits for, or that an unsure one is asked for again.
   Array<Instant> returns,
   /// How many looks in a row could not do all that they wanted, and when it is tried again.
   Int failures,
@@ -50,6 +57,8 @@ type Working = [Board, Desks, Host, Journal, Clock, Async, State<Crew>]
 Crew empty = Crew(
   seats = Empty.empty(),
   machines = Empty.empty(),
+  unread = [],
+  unsure = Empty.empty(),
   nowhere = [],
   lookedAt = Time.fromUnix(0),
   returns = [],
@@ -110,13 +119,10 @@ Bool _follow[Working](Config config, Place place, Signal signal) {
       False
     },
     Listed(workspace) -> {
-      isResting = view.any((one) -> one.isResting)
-      _show(place, workspace, isResting)
+      _show(place, workspace, view.any((one) -> one.isResting))
       // A tab that is at work again by now has not ended its turn.
-      if _hasEnded(place) {
-        Desks.workspace(place).toOption().forEach((now) -> _show(place, now, isResting))
-      }
-      _hasEnded(place)
+      if _hasEnded(place) { _read(place) }
+      _hasEnded(place) || State.get().unsure.values().any((asked) -> asked.place == place)
     },
     Moved(tab) -> {
       now = Clock.now()
@@ -165,6 +171,29 @@ _show[State<Crew>](Place place, WorkspaceSnapshot workspace, Bool isResting) {
   )
 }
 
+// What its tabs do now. When it does not say, nobody knows, whatever was seen of them before.
+_read[Desks, Journal, State<Crew>](Place place) {
+  with view = State.get().machines.get(place).forEach()
+  match _tried(Desks.workspace(place), "machine", Desks.errorMessage) {
+    Some(workspace) -> {
+      State.update((crew) -> Crew(...crew, unread = crew.unread.filter((other) -> other != place)))
+      _show(place, workspace, view.isResting)
+    },
+    None -> _doubt(place)
+  }
+}
+
+_doubt[State<Crew>](Place place) {
+  State.update((crew) ->
+    if crew.unread.contains(place) { crew } else { Crew(...crew, unread = crew.unread ++ [place]) }
+  )
+}
+
+// The machine, unless nobody can say what its tabs do.
+Option<View> _view(Crew crew, Place place) {
+  if crew.unread.contains(place) { None } else { crew.machines.get(place) }
+}
+
 Bool _hasEnded[State<Crew>](Place place) {
   crew = State.get()
   crew.seats
@@ -173,7 +202,7 @@ Bool _hasEnded[State<Crew>](Place place) {
 }
 
 Sight _sight(Crew crew, Seat seat) {
-  match crew.machines.get(seat.place) {
+  match crew._view(seat.place) {
     Some(view) -> Tabs.sight(Tabs.all(view.workspace), seat.tab),
     None -> Away
   }
@@ -226,6 +255,10 @@ _lookOnce[Working](Config config, Prose prose) {
   ))
   with board = _known(read).forEach()
   board.resting.forEach(_giveBack)
+  State.get().unread.forEach(_read)
+  State.get().unsure
+    .values()
+    .forEach((asked) -> _settle(config, prose, board.me, board.worked, asked))
   State.get().seats.toArray().forEach(((ticket, seat)) -> _attend(board.me, ticket, seat))
   _seat(config, prose, board.me, board.worked)
   _tidy(board.worked ++ board.resting)
@@ -353,11 +386,50 @@ Bool _isAsked[Journal, State<Crew>](Seat seat, String kind, Result<DeskError, ()
 
 // Sitting down
 
+// How long a session that was asked for may still come after the answer was due.
+Duration _grace = Time.minutes(2)
+
+// What became of a session that was asked for without an answer. One that works is the ticket's, and is
+// stopped when somebody took the ticket away meanwhile.
+_settle[Working](Config config, Prose prose, User me, Array<Ticket> worked, Asked asked) {
+  id = asked.ticket.id
+  with view = State.get()._view(asked.place).forEach()
+  // One that was relieved is not the one that was asked.
+  tabs = Tabs.all(view.workspace).filter((tab) -> !tab.isRelieved)
+  held = worked.find((ticket) ->
+    ticket.id == id && ticket.isHeldBy(me) && ticket.column == asked.ticket.column
+  )
+  match (Tabs.of(tabs, id, asked.ticket.column), held) {
+    (Some(tab), _) if tab.isBusy -> {
+      _forget(id)
+      _goOn(asked.ticket, asked.place, tab)
+    },
+    // It heard nothing yet, and at worst hears it twice.
+    (Some(_), Some(ticket)) -> {
+      _forget(id)
+      _sitDown(config, prose, ticket)
+    },
+    else -> {
+      until = asked.at.add(_grace)
+      if until <= Clock.now() {
+        _forget(id)
+      } else {
+        State.update((crew) -> Crew(...crew, returns = crew.returns ++ [until]))
+      }
+    }
+  }
+}
+
+_forget[State<Crew>](TicketId ticket) {
+  State.update((crew) -> Crew(...crew, unsure = crew.unsure.remove(ticket)))
+}
+
 _seat[Working](Config config, Prose prose, User me, Array<Ticket> worked) {
   placed = _placed(config, worked)
   held = placed.filter(((ticket, _)) -> ticket.isHeldBy(me))
   held.forEach(((ticket, place)) -> _takeUp(config, prose, ticket, place))
-  taking = State.get().machines.filter((_, view) -> !view.isResting)
+  crew = State.get()
+  taking = crew.machines.filter((place, view) -> !view.isResting && !crew.unread.contains(place))
   room = Map.fromArray(
     config.machines
       .toArray()
@@ -369,12 +441,15 @@ _seat[Working](Config config, Prose prose, User me, Array<Ticket> worked) {
         }
       )
   )
-  waiting = placed.filter(((ticket, _)) -> ticket.holder == None)
-  Seats.seated(waiting, room).forEach((ticket) ->
-    if _changes(ticket, Change(to = None, holder = Loop, comment = "")) {
+  waiting =
+    placed.filter(((ticket, _)) -> ticket.holder == None && !crew.unsure.contains(ticket.id))
+  Seats.seated(waiting, room).forEach((ticket) -> {
+    // The one before may have found that the machine does not answer.
+    answers = !State.get().unread.contains(_placeOf(ticket))
+    if answers && _changes(ticket, Change(to = None, holder = Loop, comment = "")) {
       _sitDown(config, prose, Ticket(...ticket, holder = Some(me.id)))
     }
-  )
+  })
 }
 
 Place _placeOf[Host](Ticket ticket) {
@@ -404,8 +479,8 @@ Array<(Ticket, Place)> _placed[Working](Config config, Array<Ticket> tickets) {
 // Its tab goes on when there is one, and as long as the machine is away nobody can say.
 _takeUp[Working](Config config, Prose prose, Ticket ticket, Place place) {
   crew = State.get()
-  if !crew.seats.contains(ticket.id) {
-    with view = crew.machines.get(place).forEach()
+  if !crew.seats.contains(ticket.id) && !crew.unsure.contains(ticket.id) {
+    with view = crew._view(place).forEach()
     match Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column) {
       Some(tab) -> _goOn(ticket, place, tab),
       None -> if !view.isResting { _sitDown(config, prose, ticket) }
@@ -466,8 +541,14 @@ _sitDown[Working](Config config, Prose prose, Ticket ticket) {
     },
     Err(error) -> {
       _ = _tried(Err(error), "seat", (why) -> "#${number}: ${why.errorMessage()}")
-      _ = _changes(ticket, Change(to = None, holder = Nobody, comment = ""))
-      _setResting(place, True)
+      match error {
+        // The ticket stays in Loop's hands, since a session may work on it all the same.
+        Unreached(_) -> _doubt(place),
+        Denied(_) -> {
+          _ = _changes(ticket, Change(to = None, holder = Nobody, comment = ""))
+          _setResting(place, True)
+        }
+      }
     }
   }
 }
@@ -488,10 +569,17 @@ TabId _tab[Working, Fail<DeskError>](
       _ = _tried(Desks.label(place, tab.id, Tabs.givenUp), "label", Desks.errorMessage)
       None
     } else {
-      said = Desks.label(place, tab.id, labels).flatMap((_) ->
-        Desks.say(place, tab.id, AsANewTurn, Briefing.again(ticket.id, ticket.column))
-      )
-      _tried(said, "seat", Desks.errorMessage).map((_) -> tab.id)
+      again = Briefing.again(ticket.id, ticket.column)
+      match _begun(ticket, place, Desks.say(place, tab.id, AsANewTurn, again)) {
+        // Only now, since `heard` is to be what has reached it.
+        Ok(_) -> {
+          _ = _tried(Desks.label(place, tab.id, labels), "label", Desks.errorMessage)
+          Some(tab.id)
+        },
+        // The tab is gone.
+        Err(Denied(why)) -> _tried(Err(Denied(why)), "seat", Desks.errorMessage),
+        Err(late) -> fail(late)
+      }
     }
   )
   match continued {
@@ -500,12 +588,27 @@ TabId _tab[Working, Fail<DeskError>](
       // They may be new, and this session is the next to read them.
       if place == Here { Host.refreshSkills() }
       project = _project(place, machine, view.workspace, ticket)
-      orRaise(Desks.open(
-        place,
+      request =
         Briefing.tab(project, labels, machine, ticket.id, ticket.column, prose, config.model)
-      ))
+      orRaise(_begun(ticket, place, Desks.open(place, request)))
     }
   }
+}
+
+// The answer of a deskd that was to begin a session. Without one the session may have begun.
+Result<DeskError, a> _begun[Clock, State<Crew>](
+  Ticket ticket,
+  Place place,
+  Result<DeskError, a> answer
+) {
+  match answer {
+    Err(Unreached(_)) -> {
+      asked = Asked(ticket, place, at = Clock.now())
+      State.update((crew) -> Crew(...crew, unsure = crew.unsure.insert(ticket.id, asked)))
+    },
+    else -> ()
+  }
+  answer
 }
 
 // Desk's project for the ticket's. One that is not cloned there yet is kept under the folder of all.
@@ -531,7 +634,9 @@ String _project[Desks, Fail<DeskError>](
 }
 
 _tidy[Desks, Journal, State<Crew>](Array<Ticket> open) {
-  State.get().machines
+  crew = State.get()
+  crew.machines
+    .filter((place, _) -> !crew.unread.contains(place))
     .toArray()
     .forEach(((place, view)) -> Tabs.finished(Tabs.all(view.workspace), open).forEach((tab) -> {
       _ = _tried(Desks.label(place, tab, Tabs.hidden), "label", Desks.errorMessage)
