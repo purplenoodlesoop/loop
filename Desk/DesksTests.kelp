@@ -129,8 +129,10 @@ type _Asking(Header<String> deskKey)
 /// The key is in the file while it is, and what a deskd without it says is told.
 aDeskdOnTheNetworkGetsItsKey[Test, Go, Async]() {
   _Asking asking = Http.headers()
-  known = (Server.Call call, String _) -> if Http.valueOf(call, asking.deskKey) != Some("a key") {
-    fail(RpcError(status = Unauthenticated, message = "deskd does not know this device"))
+  unknown = RpcError(status = Unauthenticated, message = "deskd does not know this device")
+  known = (Server.Call call) -> match Http.valueOf(call, asking.deskKey) {
+    Some("a key") -> None,
+    else -> Some(Server.Refusal(error = unknown, details = []))
   }
   routes = _calls(Chan.make(1)).map((route) -> route.guarded(known))
   asked = (Address address, Option<String> keyFile) -> {
