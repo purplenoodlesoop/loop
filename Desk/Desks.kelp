@@ -3,10 +3,15 @@
 import Core.Seats (Manner, Place, TabId)
 import Desk.Machines (Machine)
 import Desk.V1.Claude as Claude (
+  ClaudeTabState,
   Content,
   ContextUsage,
+  DropQueuedRequest,
+  HistoryRequest,
+  HistoryResponse,
   InterruptRequest,
   Priority,
+  QueuedMessage,
   SendRequest,
   TurnState
 )
@@ -31,6 +36,14 @@ type DeskError =
   /// It answered, with a no.
   | Denied(String)
 
+/// What a tab is at.
+type Talk(
+  /// The turn that runs, by when it began. `None` between two turns.
+  Option<String> turn,
+  /// What was said to it and it has not read.
+  Array<QueuedMessage> queue
+)
+
 /// What loop asks of the deskd of a machine.
 effect Desks {
   Result<DeskError, WorkspaceSnapshot> workspace(Place place),
@@ -40,6 +53,9 @@ effect Desks {
   /// An empty label goes away, and those that are not named stay.
   Result<DeskError, ()> label(Place place, TabId tab, Map<String, String> labels),
   Result<DeskError, ()> say(Place place, TabId tab, Manner manner, String text),
+  Result<DeskError, Talk> talk(Place place, TabId tab),
+  /// Takes a message out of the tab's queue. It is denied when the message has been read.
+  Result<DeskError, ()> drop(Place place, TabId tab, String message),
   /// Ends the turn that the tab is in.
   Result<DeskError, ()> interrupt(Place place, TabId tab)
 }
@@ -71,6 +87,15 @@ a run[Go, Async, r](Map<Place, Machine> machines, a fn[Desks, r]() action) {
       request = SendRequest(tabId = tab, text, images = [], priority)
       _ask(machines, place, Claude.claudeSend, request, (_) -> ())
     },
+    Desks.talk(place, TabId(tab)) -> {
+      // The last turns are the least that it gives beside the state.
+      request = HistoryRequest(tabId = tab, paged = True, before = "", brief = True)
+      _ask(machines, place, Claude.claudeHistory, request, _talk)
+    },
+    Desks.drop(place, TabId(tab), message) -> {
+      request = DropQueuedRequest(tabId = tab, queuedId = message)
+      _ask(machines, place, Claude.claudeDropQueued, request, (_) -> ())
+    },
     Desks.interrupt(place, TabId(tab)) ->
       _ask(machines, place, Claude.claudeInterrupt, InterruptRequest(tabId = tab), (_) -> ())
   }
@@ -80,6 +105,15 @@ WorkspaceSnapshot _shown(Workspace.GetResponse answer) {
   answer.workspace.getOr(
     WorkspaceSnapshot(projects = [], window = None, sidebar = None, agents = [])
   )
+}
+
+Talk _talk(HistoryResponse answer) {
+  Talk(turn = answer.state.flatMap(_turn), queue = answer.state.fold([], (_, state) -> state.queue))
+}
+
+Option<String> _turn(ClaudeTabState state) {
+  began = state.liveness.flatMap((live) -> live.turnStartedAt)
+  began.map((at) -> "${at.seconds}.${at.nanos}")
 }
 
 // A workspace with many long names, and an item with a large result, are one message.
@@ -141,6 +175,8 @@ type Signal =
   | Moved(TabId)
   /// Something ended what the session in the tab did: an error, a limit, a stop.
   | CutShort(TabId)
+  /// The session in the tab is in this turn, named as in `Talk`.
+  | InTurn(TabId tab, String turn)
   /// How much of what the session in the tab can keep in mind is used, in percent.
   | Filled(TabId tab, Int percent)
   /// How much of its plan is used, in percent.
@@ -206,6 +242,7 @@ _hear[Calling, State<UInt64>, r](_Desk desk, Event event, fn[Async, r](Signal) t
       changed.item.forEach((item) -> _hearItem(TabId(changed.tabId), item, tell)),
     Some(ClaudeState(claudeState = state)) -> {
       if state.turn == TurnStateFailed { tell(CutShort(TabId(state.tabId))) }
+      _turn(state).forEach((turn) -> tell(InTurn(tab = TabId(state.tabId), turn)))
       state.context
         .flatMap(_percent)
         .forEach((percent) -> tell(Filled(tab = TabId(state.tabId), percent)))

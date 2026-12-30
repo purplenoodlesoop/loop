@@ -11,8 +11,9 @@ import Daemon.Engine (Crew, Input)
 import Daemon.Host (Host)
 import Daemon.Journal (Journal)
 import Desk.Briefing (Prose)
-import Desk.Desks (DeskError, Desks)
+import Desk.Desks (DeskError, Desks, Talk)
 import Desk.Samples as DeskSamples
+import Desk.V1.Claude (QueuedMessage)
 import Desk.V1.Workspace as Workspace (Activity, Tab, WorkspaceSnapshot)
 import Std.Map (Map)
 import Std.Task
@@ -23,12 +24,16 @@ type Did =
   | Opened(Place place, String tab, String prompt)
   | Said(String tab, Manner manner, String text)
   | Interrupted(String tab)
+  | Dropped(String tab, String text)
 
 type World(
   Array<Page> board,
   /// One that is not here does not answer.
   Map<Place, WorkspaceSnapshot> desks,
-  /// The deskds do what they are asked, and each answer comes too late.
+  /// What the tabs that were ever at work are at, and how many turns there were.
+  Map<String, Talk> talks,
+  Int turns,
+  /// The deskds do what they are asked, and each answer but what a tab is at comes too late.
   Bool isLate,
   /// What the host file of each project says.
   Map<String, String> machines,
@@ -153,9 +158,20 @@ a _onDesks[State<World>, r](a fn[Desks, State<World>, r]() action) {
       Said(tab, manner, text)._note()
       _inTime(_workspace(place).map((_) -> ()))
     },
+    Desks.talk(place, TabId(tab)) -> _workspace(place).map((_) -> State.get()._talk(tab)),
+    Desks.drop(place, TabId(tab), message) -> _workspace(place).map((_) -> {
+      talk = State.get()._talk(tab)
+      talk.queue
+        .filter((one) -> one.id == message)
+        .forEach((one) -> Dropped(tab, text = one.text)._note())
+      queue = talk.queue.filter((one) -> one.id != message)
+      State.update((world) ->
+        World(...world, talks = world.talks.insert(tab, Talk(...talk, queue)))
+      )
+    }),
     Desks.interrupt(place, TabId(tab)) -> {
       Interrupted(tab)._note()
-      _workspace(place).map((_) -> ())
+      _workspace(place).map((_) -> State.update((world) -> world._isAt(tab, None)))
     }
   }
 }
@@ -189,8 +205,41 @@ WorkspaceSnapshot _changed(WorkspaceSnapshot workspace, TabId id, Tab fn(Tab) ch
   ))
 }
 
+Talk _talk(World world, String tab) {
+  world.talks.get(tab).getOr(Talk(turn = None, queue = []))
+}
+
+/// What waits unread in the tab.
+Array<String> unread(World world, String tab) {
+  world._talk(tab).queue.map((message) -> message.text)
+}
+
+/// This is said to the tab, and waits for the end of its turn.
+World queues(World world, String tab, Array<String> texts) {
+  talk = world._talk(tab)
+  added = texts.map((text) -> QueuedMessage(id = text, text, images = []))
+  World(...world, talks = world.talks.insert(tab, Talk(...talk, queue = talk.queue ++ added)))
+}
+
+World _isAt(World world, String tab, Option<String> turn) {
+  World(...world, talks = world.talks.insert(tab, Talk(...world._talk(tab), turn)))
+}
+
+/// Another turn begins in the tab, so soon after the one before that its tab shows nothing of it.
+World begins(World world, String tab) {
+  turns = world.turns + 1
+  World(...world, turns)._isAt(tab, Some("${turns}"))
+}
+
 /// The tab works, or no longer.
-World works(World world, String id, Bool isBusy) {
+World works(World before, String id, Bool isBusy) {
+  world = if !isBusy {
+    before._isAt(id, None)
+  } else if before._talk(id).turn == None {
+    before.begins(id)
+  } else {
+    before
+  }
   activity = if isBusy { ActivityWorking } else { ActivityIdle }
   World(
     ...world,

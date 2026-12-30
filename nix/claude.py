@@ -43,6 +43,8 @@ session = argument("--resume", str(uuid.uuid4()))
 model = argument("--model", "claude")
 writing = threading.Lock()
 running = None
+# An interrupt may come before the turn has begun to run anything.
+is_stopped = threading.Event()
 
 
 def write(message):
@@ -76,6 +78,8 @@ def work(ticket):
         text=True,
         start_new_session=True,
     )
+    if is_stopped.is_set():
+        os.killpg(running.pid, signal.SIGKILL)
     said, _ = running.communicate()
     running = None
     print(said, file=sys.stderr)
@@ -110,8 +114,10 @@ def main():
         message = json.loads(line)
         if message["type"] == "control_request":
             asked = message["request"]["subtype"]
-            if asked == "interrupt" and running:
-                os.killpg(running.pid, signal.SIGKILL)
+            if asked == "interrupt":
+                is_stopped.set()
+                if running:
+                    os.killpg(running.pid, signal.SIGKILL)
             answer = {
                 "subtype": "success",
                 "request_id": message["request_id"],
@@ -121,6 +127,7 @@ def main():
         elif message["type"] == "user" and not running:
             named = re.search(r"[Tt]icket (\d+)", json.dumps(message["message"]))
             ticket = named.group(1) if named else ticket
+            is_stopped.clear()
             threading.Thread(target=work, args=[ticket]).start()
 
 

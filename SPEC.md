@@ -88,6 +88,12 @@ a minute, or its stream ends, Loop opens it again and looks once.
   tab is looked for by its labels. One that works has the ticket, or is stopped when somebody took the
   ticket away; one that is idle is told again. Where there is none, it may still come for two minutes,
   and only then another is opened. A refusal is an answer: the tab is gone, and the ticket gets a new one.
+- **What waits in a queue.** What is said to a tab may be read only when its turn ends, and a queue
+  outlives the session's hold on its ticket. So when a ticket leaves a session, in whatever way, loop takes
+  out of the tab's queue what it said about that ticket, before another session opens. It knows its own
+  messages by how they begin; what others said stays. A session that is in a turn, by what deskd says at
+  that moment, is not told that a ticket is its own again: it has the ticket, hears what is new on it, and
+  is told so when its turn ends.
 - **Who is heard.** What others than `loop` do on a ticket reaches its session. All sessions write as
   `loop`, so what one of them writes on the ticket of another is handed over when it has the mark
   `For the session:`.
@@ -103,6 +109,9 @@ a minute, or its stream ends, Loop opens it again and looks once.
   session keeps in mind. Measured in Kiro in December 2026: a step takes 0.5 credits at 10 %, 0.8 at
   20 %, 1.6 at 45 % and 2.5 at 70 %, and a new session some 15 until it knows the ticket. It is told
   once (label `relieved`), and not in its first hour: a long ticket fills a session as it is read. It keeps the ticket until it hands it on, and gets it back no more.
+  It is left to end the turn in which it did (label `last-turn`, when that turn began). One that is in a
+  later turn while another session has the ticket is stopped, whatever woke it. deskd tells when a tab's
+  turn began, so loop hears of the next one also when it follows without a pause.
 
 ## Desk
 
