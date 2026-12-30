@@ -9,6 +9,7 @@ import Desk.Briefing (Prose)
 import Desk.Desks
 import Lib.Command
 import Lib.Http (Http, HttpStreams)
+import Lib.Rpc.Client
 import Std.Chan (Chan)
 import Std.Task
 import Std.Time (Clock)
@@ -21,6 +22,7 @@ run[Go, Async](Config config, Prose prose, Access access) {
   with Board.client.run()
   with access.run()
   with Command.run()
+  with Client.run()
   with Host.run(config.projects, config.skills)
   with Desks.run(config.machines)
   inputs = Chan.make(256)

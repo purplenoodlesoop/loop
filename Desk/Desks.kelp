@@ -22,7 +22,16 @@ import Desk.V1.Workspace as Workspace (AddProjectRequest, GetRequest, WorkspaceS
 import Lib.Http (Header)
 import Lib.Protobuf (Message)
 import Lib.Rpc (Calling, RpcError, Status, Unary)
-import Lib.Rpc.Client (ConnectionOver, Destination, Http1, Options, Security, Target)
+import Lib.Rpc.Client (
+  CallStreams,
+  Calls,
+  ConnectionOver,
+  Destination,
+  Http1,
+  Options,
+  Security,
+  Target
+)
 import Std.File (FileError)
 import Std.Int
 import Std.Map (Map)
@@ -68,7 +77,7 @@ String errorMessage(DeskError error) {
 }
 
 /// Asks the deskds of these machines.
-a run[Go, Async, r](Map<Place, Machine> machines, a fn[Desks, r]() action) {
+a run[Go, Calls, Async, r](Map<Place, Machine> machines, a fn[Desks, Calls, r]() action) {
   match action() {
     Desks.workspace(place) -> _ask(machines, place, Workspace.workspaceGet, GetRequest, _shown),
     Desks.addProject(place, folder) ->
@@ -138,7 +147,7 @@ Options _known[Go](Machine machine) {
   }
 }
 
-Result<DeskError, b> _ask[Go, Async, Message<q>, Message<a>](
+Result<DeskError, b> _ask[Go, Calls, Async, Message<q>, Message<a>](
   Map<Place, Machine> machines,
   Place place,
   Unary<q, a> method,
@@ -189,12 +198,16 @@ type Patience(Duration quiet, Duration answer)
 Patience usual = Patience(quiet = Time.minutes(2), answer = Time.seconds(15))
 
 /// Follows a machine's deskd for ever, over every loss, and tells what happens there.
-follow[Go, Async, Clock, r](Machine machine, Patience patience, fn[Async, r](Signal) tell) {
+follow[Go, Calls, CallStreams, Async, Clock, r](
+  Machine machine,
+  Patience patience,
+  fn[Async, r](Signal) tell
+) {
   _ = runState(0, () -> _followAgain(machine, patience, tell))
 }
 
 // The state is the number of the last event.
-_followAgain[Go, Async, Clock, State<UInt64>, r](
+_followAgain[Go, Calls, CallStreams, Async, Clock, State<UInt64>, r](
   Machine machine,
   Patience patience,
   fn[Async, r](Signal) tell
@@ -214,7 +227,11 @@ _followAgain[Go, Async, Clock, State<UInt64>, r](
 
 // The last event is asked for again, or everything when there was none: deskd answers either at once,
 // and so says that the stream stands.
-_listen[Calling, State<UInt64>, r](_Desk desk, Patience patience, fn[Async, r](Signal) tell) {
+_listen[Calls, CallStreams, Calling, State<UInt64>, r](
+  _Desk desk,
+  Patience patience,
+  fn[Async, r](Signal) tell
+) {
   last = State.get()
   request = SubscribeRequest(afterSequence = if last == 0 { 0 } else { last - 1 }, seenSequence = 0)
   _ = runState(False, () -> desk.connection.receive(
@@ -234,7 +251,7 @@ _count[State<UInt64>](Event event) {
   if event.sequence != 0 { State.update((_) -> event.sequence) }
 }
 
-_hear[Calling, State<UInt64>, r](_Desk desk, Event event, fn[Async, r](Signal) tell) {
+_hear[Calls, Calling, State<UInt64>, r](_Desk desk, Event event, fn[Async, r](Signal) tell) {
   _count(event)
   match event.kind {
     Some(Events.Workspace(workspace)) -> tell(Listed(workspace)),
@@ -267,17 +284,17 @@ _hearItem[Async, r](TabId tab, Claude.Item item, fn[Async, r](Signal) tell) {
   }
 }
 
-WorkspaceSnapshot _workspace[Calling](_Desk desk) {
+WorkspaceSnapshot _workspace[Calls, Calling](_Desk desk) {
   _shown(desk.connection.call(Workspace.workspaceGet, GetRequest, desk.options))
 }
 
-_probe[Calling, Clock, r](_Desk desk, Patience patience, fn[Async, r](Signal) tell) {
+_probe[Calls, Calling, Clock, r](_Desk desk, Patience patience, fn[Async, r](Signal) tell) {
   Clock.sleep(patience.quiet)
   tell(Used(_use(desk, patience)))
   _probe(desk, patience, tell)
 }
 
-Float _use[Calling](_Desk desk, Patience patience) {
+Float _use[Calls, Calling](_Desk desk, Patience patience) {
   options = Options(...desk.options, deadline = Some(patience.answer))
   answer = desk.connection.call(Status.statusGetStatus, GetStatusRequest, options)
   answer.status.fold(0.0, (_, status) -> _usedOf(status))
