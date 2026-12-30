@@ -560,6 +560,24 @@ aRelievedSessionThatBeginsAgainIsStopped[Test, Async]() {
   Test.assert(_did(anew).contains(Interrupted(tab = "tab1")))
 }
 
+// Nothing happens on the board, and deskd's tabs show no pause between the turns. Loop saw them last before
+// the new tab was there.
+aRelievedSessionWhoseNextTurnFollowsAtOnceIsStopped[Test, Async]() {
+  (crew, handed) = _relieved()
+  tabs = _shown(handed, Here).projects.flatMap((project) -> project.tabs)
+  old = DeskSamples.workspace("/projects/web", tabs.filter((tab) -> tab.id == "tab1"))
+  last = handed.labels("tab1").get("last-turn").getOr("")
+  told = (World world, Array<Signal> signals) ->
+    TestWorld.through(_config, (crew, World(...world, did = [])), signals.map(_here))
+  inTurn = (String turn) -> Desks.InTurn(tab = TabId("tab1"), turn)
+  Test.assertEqual([], _did(told(handed, [Listed(old), inTurn(last), inTurn(last)])))
+  // deskd tells of the same turn again and again.
+  next = handed.begins("tab1")
+  turn = "${next.turns}"
+  stopped = told(next, [Listed(old), inTurn(last), inTurn(turn), inTurn(turn)])
+  Test.assertEqual([Interrupted(tab = "tab1")], _did(stopped))
+}
+
 aRelievedSessionThatEndsBeforeLoopLooksIsStoppedAsWell[Test, Async]() {
   (crew, first) = _working()
   filled = _here(Filled(tab = TabId("tab1"), percent = 25))

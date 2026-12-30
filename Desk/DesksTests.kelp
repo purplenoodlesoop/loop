@@ -256,6 +256,9 @@ aMachineTellsWhatHappensOnItsTabs[Test, Go, Async]() {
   Claude.ClaudeTabState blank = Samples.blank()
   context = Some(Claude.ContextUsage(usedTokens = 51, maxTokens = 200))
   state = Claude.ClaudeTabState(...blank, tabId = "t")
+  Claude.Liveness live = Samples.blank()
+  turnStartedAt = Some(Timestamp(seconds = 5, nanos = 7))
+  liveness = Some(Claude.Liveness(...live, turnStartedAt))
   Usage usage = Samples.blank()
   stopped = Usage(...usage, sendsStoppedUntil = Some(Timestamp(seconds = 1, nanos = 0)))
   status = StatusSnapshot(usage = Some(stopped), signIn = None, claudeCheck = None)
@@ -266,6 +269,7 @@ aMachineTellsWhatHappensOnItsTabs[Test, Go, Async]() {
     _item(41, Notice(notice = "The turn failed: overloaded")),
     _event(41, ClaudeState(claudeState = Claude.ClaudeTabState(...state, turn = TurnStateFailed))),
     _event(41, ClaudeState(claudeState = Claude.ClaudeTabState(...state, context))),
+    _event(41, ClaudeState(claudeState = Claude.ClaudeTabState(...state, liveness))),
     _listed(42, ActivityIdle),
     _event(43, Events.Status(status)),
     _missed(44)
@@ -278,11 +282,12 @@ aMachineTellsWhatHappensOnItsTabs[Test, Go, Async]() {
       CutShort(TabId("t")),
       CutShort(TabId("t")),
       Filled(tab = TabId("t"), percent = 25),
+      InTurn(tab = TabId("t"), turn = "5.7"),
       Listed(_tabs(ActivityIdle)),
       Used(100.0),
       Listed(_tabs(ActivityWorking))
     ],
-    _signals(8, address, Desks.usual)
+    _signals(9, address, Desks.usual)
   )
 }
 

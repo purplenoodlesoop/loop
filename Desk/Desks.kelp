@@ -3,6 +3,7 @@
 import Core.Seats (Manner, Place, TabId)
 import Desk.Machines (Machine)
 import Desk.V1.Claude as Claude (
+  ClaudeTabState,
   Content,
   ContextUsage,
   DropQueuedRequest,
@@ -107,11 +108,12 @@ WorkspaceSnapshot _shown(Workspace.GetResponse answer) {
 }
 
 Talk _talk(HistoryResponse answer) {
-  began = answer.state.flatMap((state) -> state.liveness).flatMap((live) -> live.turnStartedAt)
-  Talk(
-    turn = began.map((at) -> "${at.seconds}.${at.nanos}"),
-    queue = answer.state.fold([], (_, state) -> state.queue)
-  )
+  Talk(turn = answer.state.flatMap(_turn), queue = answer.state.fold([], (_, state) -> state.queue))
+}
+
+Option<String> _turn(ClaudeTabState state) {
+  began = state.liveness.flatMap((live) -> live.turnStartedAt)
+  began.map((at) -> "${at.seconds}.${at.nanos}")
 }
 
 // A workspace with many long names, and an item with a large result, are one message.
@@ -173,6 +175,8 @@ type Signal =
   | Moved(TabId)
   /// Something ended what the session in the tab did: an error, a limit, a stop.
   | CutShort(TabId)
+  /// The session in the tab is in this turn, named as in `Talk`.
+  | InTurn(TabId tab, String turn)
   /// How much of what the session in the tab can keep in mind is used, in percent.
   | Filled(TabId tab, Int percent)
   /// How much of its plan is used, in percent.
@@ -238,6 +242,7 @@ _hear[Calling, State<UInt64>, r](_Desk desk, Event event, fn[Async, r](Signal) t
       changed.item.forEach((item) -> _hearItem(TabId(changed.tabId), item, tell)),
     Some(ClaudeState(claudeState = state)) -> {
       if state.turn == TurnStateFailed { tell(CutShort(TabId(state.tabId))) }
+      _turn(state).forEach((turn) -> tell(InTurn(tab = TabId(state.tabId), turn)))
       state.context
         .flatMap(_percent)
         .forEach((percent) -> tell(Filled(tab = TabId(state.tabId), percent)))

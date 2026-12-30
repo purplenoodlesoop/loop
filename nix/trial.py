@@ -212,3 +212,45 @@ with subtest("a relieved session that is woken after it left its ticket is stopp
     comes_to(left, "done")
     [(_, _), (todo, fresh)] = seats(left)
     assert todo == "todo" and fresh != old, seats(left)
+
+with subtest("what waits as a relieved session hands on: loop's goes, and another's is no turn of it"):
+    n = 7
+    mine = write_ticket(
+        "Queued at the hand-over",
+        f"""
+        if mkdir /tmp/q1; then
+          until test -e /tmp/q-go; do sleep 0.2; done
+          kb set {n} --assignee none
+          sleep 5
+          touch /tmp/q-last
+        elif mkdir /tmp/q2; then
+          until test -e /tmp/q-finish; do sleep 0.2; done
+          kb set {n} --column done --assignee none
+        else
+          sleep 1001
+        fi
+        """,
+    )
+    assert mine == n, mine
+    machine.wait_for_file("/tmp/q1", timeout=90)
+    [(_, old)] = seats(n)
+    desk("Tabs/SetLabels", tabId=old, labels={"relieved": "true"})
+    again = f"Ticket {n} is yours again, in `todo`. Read what is new on it and go on."
+    desk("Claude/Send", tabId=old, text=again, priority="PRIORITY_NEXT")
+    desk("Claude/Send", tabId=old, text="The owner says hello.", priority="PRIORITY_NEXT")
+
+    def queue():
+        state = desk("Claude/History", tabId=old, paged=True, brief=True)["state"]
+        return [one["text"] for one in state.get("queue", [])]
+
+    machine.succeed("touch /tmp/q-go")
+    machine.wait_for_file("/tmp/q2", timeout=90)
+    after = queue()
+    machine.wait_for_file("/tmp/q-last", timeout=60)
+    assert after == ["The owner says hello."], after
+    # The other message wakes it with no pause after its last turn, and nothing happens on the board.
+    machine.wait_until_succeeds(
+        f"journalctl -u loop -o cat | grep '^stop: #{n} in {old}'", timeout=30
+    )
+    machine.succeed("touch /tmp/q-finish")
+    comes_to(n, "done")

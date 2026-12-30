@@ -42,6 +42,8 @@ type Crew(
   Array<Place> unread,
   /// Tickets whose session may be there or still come. They get no other until that is known.
   Map<TicketId, Asked> unsure,
+  /// Of tabs whose ticket another has: the turn that Loop was told of last, and looked at.
+  Map<TabId, String> woken,
   /// Tickets whose project names a machine that the host does not have, which is told once.
   Array<TicketId> nowhere,
   /// When Loop last looked. What was due by then is done.
@@ -60,6 +62,7 @@ Crew empty = Crew(
   machines = Empty.empty(),
   unread = [],
   unsure = Empty.empty(),
+  woken = Empty.empty(),
   nowhere = [],
   lookedAt = Time.fromUnix(0),
   returns = [],
@@ -140,6 +143,7 @@ Bool _follow[Working](Config config, Place place, Signal signal) {
       )
       False
     },
+    InTurn(tab, turn) -> _wakes(place, tab, turn),
     Filled(tab, percent) -> {
       now = Clock.now()
       _changeSeats(place, (seat) ->
@@ -213,6 +217,23 @@ Bool _isAwake[State<Crew>](Place place, Option<View> before) {
   now.any((view) -> Tabs.all(view.workspace).any((tab) ->
     tab.isRelieved && tab.isBusy && !isBusy(before, tab.id) && !crew._isSeat(place, tab.id)
   ))
+}
+
+// Whether this is a turn that a relieved session is not to have. One turn may follow another so closely that
+// the view shows no pause. It is told again and again while the turn runs, and counts once.
+Bool _wakes[State<Crew>](Place place, TabId id, String turn) {
+  crew = State.get()
+  tabs = crew.machines.get(place).fold([], (_, view) -> Tabs.all(view.workspace))
+  isNew = tabs.any((tab) ->
+    tab.id == id &&
+    tab.isRelieved &&
+    tab.lastTurn.any((last) -> last != turn) &&
+    !crew._isSeat(place, id) &&
+    crew.seats.contains(tab.ticket) &&
+    crew.woken.get(id) != Some(turn)
+  )
+  if isNew { State.update((now) -> Crew(...now, woken = now.woken.insert(id, turn))) }
+  isNew
 }
 
 Bool _isSeat(Crew crew, Place place, TabId tab) {
@@ -420,9 +441,10 @@ _release[Working](User me, Array<Ticket> worked) {
     .toArray()
     .forEach(((place, view)) -> {
       tabs = Tabs.all(view.workspace)
-      // After a start of its own Loop finds these again only when it seats.
+      // After a start of its own Loop finds these again only when it seats. Of a ticket whose session it
+      // knows no other tab counts, though the view may not show the new one yet.
       theirs = worked
-        .filter((ticket) -> ticket.isHeldBy(me))
+        .filter((ticket) -> ticket.isHeldBy(me) && !crew.seats.contains(ticket.id))
         .filterMap((ticket) -> Tabs.of(tabs, ticket.id, ticket.column))
         .map((tab) -> tab.id)
       tabs

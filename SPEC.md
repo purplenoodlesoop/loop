@@ -110,7 +110,8 @@ a minute, or its stream ends, Loop opens it again and looks once.
   20 %, 1.6 at 45 % and 2.5 at 70 %, and a new session some 15 until it knows the ticket. It is told
   once (label `relieved`), and not in its first hour: a long ticket fills a session as it is read. It keeps the ticket until it hands it on, and gets it back no more.
   It is left to end the turn in which it did (label `last-turn`, when that turn began). One that is in a
-  later turn while another session has the ticket is stopped, whatever woke it.
+  later turn while another session has the ticket is stopped, whatever woke it. deskd tells when a tab's
+  turn began, so loop hears of the next one also when it follows without a pause.
 
 ## Desk
 
