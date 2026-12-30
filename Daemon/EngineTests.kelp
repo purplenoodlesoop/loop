@@ -11,7 +11,7 @@ import Desk.Briefing
 import Desk.Desks (Signal)
 import Desk.Machines (Agent, Machine)
 import Desk.Samples as DeskSamples
-import Desk.V1.Workspace (WorkspaceSnapshot)
+import Desk.V1.Workspace (Tab, WorkspaceSnapshot)
 import Lib.Rpc (Address)
 import Lib.Url (Url)
 import Std.Map (Map)
@@ -561,11 +561,14 @@ aRelievedSessionThatBeginsAgainIsStopped[Test, Async]() {
 }
 
 // Nothing happens on the board, and deskd's tabs show no pause between the turns. Loop saw them last before
-// the new tab was there.
+// the new tab was there and the old one was given up.
 aRelievedSessionWhoseNextTurnFollowsAtOnceIsStopped[Test, Async]() {
   (crew, handed) = _relieved()
-  tabs = _shown(handed, Here).projects.flatMap((project) -> project.tabs)
-  old = DeskSamples.workspace("/projects/web", tabs.filter((tab) -> tab.id == "tab1"))
+  tabs = _shown(handed, Here).projects
+    .flatMap((project) -> project.tabs)
+    .filter((tab) -> tab.id == "tab1")
+    .map((tab) -> Tab(...tab, labels = tab.labels.remove("continue").remove("hidden")))
+  old = DeskSamples.workspace("/projects/web", tabs)
   last = handed.labels("tab1").get("last-turn").getOr("")
   told = (World world, Array<Signal> signals) ->
     TestWorld.through(_config, (crew, World(...world, did = [])), signals.map(_here))
