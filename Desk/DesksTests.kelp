@@ -18,6 +18,7 @@ import Desk.V1.Workspace as Workspace (
 import Lib.Protobuf.Timestamp (Timestamp)
 import Lib.Http (Header)
 import Lib.Rpc (Address, Calling, RpcError, Status)
+import Lib.Rpc.Client (CallStreams, Calls)
 import Lib.Rpc.Server (Listen, Route)
 import Lib.Unix (Callers)
 import Std.Array
@@ -82,12 +83,16 @@ Array<Route<r>> _calls(Chan<_Asked> asked) {
 // Runs the action beside a server on a socket.
 a _served[Go, Async, r](
   Array<Route<r>> routes,
-  a fn[Go, Async, Fail<RpcError>, r](Address) action
+  a fn[Go, Calls, CallStreams, Async, Fail<RpcError>, r](Address) action
 ) {
   Result<FileError, Result<RpcError, a>> served = try(() -> {
     with folder = File.temporary()
     listen = UnixSocket(path = "${folder}/deskd-http.sock", callers = OwnUser)
-    try(() -> Server.serve(listen, Server.usual, routes, action))
+    try(() -> {
+      with address = Server.serve(listen, Server.usual, routes)
+      with Client.run()
+      action(address)
+    })
   })
   match served {
     Ok(Ok(result)) -> result,
@@ -175,6 +180,7 @@ aDeskdOnTheNetworkGetsItsKey[Test, Go, Async]() {
 }
 
 noDeskdIsUnreached[Test, Go, Async]() {
+  with Client.run()
   with Desks.run(_here(Socket("/nowhere/deskd-http.sock")))
   isUnreached = (Result<DeskError, ()> answer) -> match answer {
     Err(Unreached(_)) -> True,
@@ -234,7 +240,11 @@ Array<Route<r>> _telling(Chan<Array<Event>> streams, Chan<_Asked> asked, fn[Call
 }
 
 // The first signals of a deskd that is followed.
-Array<Signal> _signals[Go, Async](Int count, Address address, Patience patience) {
+Array<Signal> _signals[Go, Calls, CallStreams, Async](
+  Int count,
+  Address address,
+  Patience patience
+) {
   signals = Chan.make(100)
   Task.race(
     () -> {
