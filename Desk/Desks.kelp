@@ -5,8 +5,12 @@ import Desk.Machines (Machine)
 import Desk.V1.Claude as Claude (
   Content,
   ContextUsage,
+  DropQueuedRequest,
+  HistoryRequest,
+  HistoryResponse,
   InterruptRequest,
   Priority,
+  QueuedMessage,
   SendRequest,
   TurnState
 )
@@ -31,6 +35,14 @@ type DeskError =
   /// It answered, with a no.
   | Denied(String)
 
+/// What a tab is at.
+type Talk(
+  /// The turn that runs, by when it began. `None` between two turns.
+  Option<String> turn,
+  /// What was said to it and it has not read.
+  Array<QueuedMessage> queue
+)
+
 /// What loop asks of the deskd of a machine.
 effect Desks {
   Result<DeskError, WorkspaceSnapshot> workspace(Place place),
@@ -40,6 +52,9 @@ effect Desks {
   /// An empty label goes away, and those that are not named stay.
   Result<DeskError, ()> label(Place place, TabId tab, Map<String, String> labels),
   Result<DeskError, ()> say(Place place, TabId tab, Manner manner, String text),
+  Result<DeskError, Talk> talk(Place place, TabId tab),
+  /// Takes a message out of the tab's queue. It is denied when the message has been read.
+  Result<DeskError, ()> drop(Place place, TabId tab, String message),
   /// Ends the turn that the tab is in.
   Result<DeskError, ()> interrupt(Place place, TabId tab)
 }
@@ -71,6 +86,15 @@ a run[Go, Async, r](Map<Place, Machine> machines, a fn[Desks, r]() action) {
       request = SendRequest(tabId = tab, text, images = [], priority)
       _ask(machines, place, Claude.claudeSend, request, (_) -> ())
     },
+    Desks.talk(place, TabId(tab)) -> {
+      // The last turns are the least that it gives beside the state.
+      request = HistoryRequest(tabId = tab, paged = True, before = "", brief = True)
+      _ask(machines, place, Claude.claudeHistory, request, _talk)
+    },
+    Desks.drop(place, TabId(tab), message) -> {
+      request = DropQueuedRequest(tabId = tab, queuedId = message)
+      _ask(machines, place, Claude.claudeDropQueued, request, (_) -> ())
+    },
     Desks.interrupt(place, TabId(tab)) ->
       _ask(machines, place, Claude.claudeInterrupt, InterruptRequest(tabId = tab), (_) -> ())
   }
@@ -79,6 +103,14 @@ a run[Go, Async, r](Map<Place, Machine> machines, a fn[Desks, r]() action) {
 WorkspaceSnapshot _shown(Workspace.GetResponse answer) {
   answer.workspace.getOr(
     WorkspaceSnapshot(projects = [], window = None, sidebar = None, agents = [])
+  )
+}
+
+Talk _talk(HistoryResponse answer) {
+  began = answer.state.flatMap((state) -> state.liveness).flatMap((live) -> live.turnStartedAt)
+  Talk(
+    turn = began.map((at) -> "${at.seconds}.${at.nanos}"),
+    queue = answer.state.fold([], (_, state) -> state.queue)
   )
 }
 

@@ -1,5 +1,6 @@
 /// What a session is told when it sits down: the files of `prose`.
 
+import Core.Seats
 import Core.Ticket (Slug, TicketId)
 import Desk.Machines (Agent, Machine)
 import Desk.V1.Tabs (NewAgent, NewClaude, Offscreen, OpenRequest, Placement, What, Where)
@@ -60,6 +61,33 @@ OpenRequest tab(
 String again(TicketId ticket, Slug column) {
   Slug(name) = column
   "Ticket ${ticket.format()} is yours again, in `${name}`. Read what is new on it and go on."
+}
+
+/// Whether Loop said this to a session about its ticket. By the text, since the name of a message in the
+/// queue is lost when Loop starts anew, or when deskd answers too late.
+Bool isOfLoop(String text, TicketId ticket) {
+  number = ticket.format()
+  [
+    "Ticket ${number} is yours again",
+    Seats.newsOf(ticket),
+    // These change now and then, and one from before may wait still.
+    "The ticket is still yours",
+    "This session has grown long"
+  ].any((start) -> text.startsWith(start))
+}
+
+whatLoopSaysIsKnownAsItsOwn[Test]() {
+  own = (String text) -> isOfLoop(text, TicketId(7))
+  said = [
+    again(TicketId(7), Ticket.todo),
+    "New on ticket 7:\n\nada wrote: Yes.",
+    Seats.reminder,
+    Seats.relief
+  ]
+  Test.assertEqual([True, True, True, True], said.map(own))
+  others =
+    ["Ticket 7 is odd.", "New on ticket 71:\n\nada wrote: Yes.", again(TicketId(8), Ticket.todo)]
+  Test.assertEqual([False, False, False], others.map(own))
 }
 
 aSessionIsToldOfItsRoleAndAnAgentOfItself[Test]() {

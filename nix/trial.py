@@ -42,9 +42,19 @@ def comes_to(number, column):
 
 
 def seats(number):
-    """The tabs that the ticket got, in their order."""
+    """The tabs that the ticket got, in their order. One that is at work still goes on with it."""
     journal = machine.succeed("journalctl -u loop -o cat")
-    return re.findall(rf"#{number} (\w+) in (\S+)", journal)
+    return re.findall(rf"#{number} (\w+|goes on) in (\S+)", journal)
+
+
+def desk(method, **body):
+    """Asks deskd as its user."""
+    sent = shlex.quote(json.dumps(body))
+    asks = (
+        "curl -sS --fail-with-body --unix-socket /var/lib/desk/deskd-http.sock"
+        f" -H 'Content-Type: application/json' -d {sent} http://deskd/desk.v1.{method}"
+    )
+    return json.loads(machine.succeed(f"su worker -s /bin/sh -c {shlex.quote(asks)}"))
 
 
 machine.wait_for_unit("agentboard.service")
@@ -139,3 +149,66 @@ with subtest("a check is done by another session"):
     assert [said for _, said in comments(checked)] == ["Mended.", "It holds."]
     [(todo, builder), (check, checker)] = seats(checked)
     assert (todo, check) == ("todo", "check") and builder != checker
+
+with subtest("a session that hands its ticket on twice gets no turn after its last"):
+    twice = write_ticket(
+        "Say it twice",
+        """
+        if kb show 5 | grep -q '"column": "check"'; then
+          kb set 5 --column done --assignee none
+          exit
+        fi
+        echo turn >> /tmp/turns
+        kb set 5 --assignee none
+        until kb show 5 | grep -q '"assignee": "loop"'; do sleep 0.2; done
+        sleep 3
+        kb set 5 --column check --assignee none
+        sleep 5
+        """,
+    )
+    comes_to(twice, "done")
+    machine.sleep(10)
+    turns = machine.succeed("cat /tmp/turns").split()
+    assert turns == ["turn"], turns
+    [(_, first), (goes_on, same), (check, checker)] = seats(twice)
+    assert (goes_on, check) == ("goes on", "check") and first == same != checker, seats(twice)
+
+with subtest("a relieved session that is woken after it left its ticket is stopped"):
+    left = write_ticket(
+        "Leave the rest",
+        """
+        if mkdir /tmp/first; then
+          until test -e /tmp/relieved; do sleep 0.2; done
+          kb set 6 --assignee none
+          sleep 3
+          touch /tmp/last-words
+        elif mkdir /tmp/fresh; then
+          until test -e /tmp/finish; do sleep 0.2; done
+          kb set 6 --column done --assignee none
+        else
+          sleep 1000
+        fi
+        """,
+    )
+    machine.wait_for_file("/tmp/first", timeout=90)
+    [(_, old)] = seats(left)
+    desk("Tabs/SetLabels", tabId=old, labels={"relieved": "true"})
+    machine.succeed("touch /tmp/relieved")
+    # It is left to finish.
+    machine.wait_for_file("/tmp/last-words", timeout=90)
+    machine.wait_for_file("/tmp/fresh", timeout=90)
+    desk("Claude/Send", tabId=old, text="Ticket 6 is odd.", priority="PRIORITY_NEXT")
+    machine.wait_until_succeeds(
+        f"journalctl -u loop -o cat | grep '^stop: #6 in {old}'", timeout=30
+    )
+
+    def is_over(_):
+        state = desk("Claude/History", tabId=old, paged=True, brief=True)["state"]
+        return state["turn"] == "TURN_STATE_IDLE"
+
+    retry(is_over, 30)
+    machine.fail("pgrep -u worker -fx 'sleep 1000'")
+    machine.succeed("touch /tmp/finish")
+    comes_to(left, "done")
+    [(_, _), (todo, fresh)] = seats(left)
+    assert todo == "todo" and fresh != old, seats(left)

@@ -4,7 +4,7 @@
 /// Loop's user holds it in the column where the session got it.
 
 import Core.Event (Deed, Event, EventId, Page)
-import Core.Ticket (Slug, Ticket, User)
+import Core.Ticket (Slug, Ticket, TicketId, User)
 import Std.Map (Map)
 import Std.String
 import Std.Time (Duration, Instant)
@@ -88,6 +88,11 @@ String relief =
   "--assignee none --comment …`), and end your turn. A fresh session takes it at once. When less than " ++
   "an hour of work is left, finish the ticket instead."
 
+/// How what others did on the ticket begins.
+String newsOf(TicketId ticket) {
+  "New on ticket ${ticket.format()}:"
+}
+
 Step next(Seat seat, User me, Page page, Sight sight, Instant now) {
   isForIt = (Event event) -> match event.deed {
     Commented(text) if text.contains(Event.forTheSession) -> True,
@@ -114,7 +119,7 @@ Step next(Seat seat, User me, Page page, Sight sight, Instant now) {
     givenUp
   } else if others != [] {
     lines = String.join(others.map(_line), "\n\n")
-    text = "New on ticket ${page.ticket.id.format()}:\n\n${lines}"
+    text = "${newsOf(page.ticket.id)}\n\n${lines}"
     if sight == Busy {
       Hears(seat = heard, manner = IntoTheTurn, text)
     } else {

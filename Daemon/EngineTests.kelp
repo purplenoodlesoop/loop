@@ -50,6 +50,8 @@ World _with(Array<Ticket> tickets) {
   World(
     board = tickets.map((ticket) -> Samples.page(ticket, [("ada", Created)])),
     desks = Map.fromArray([(Here, _nothingOpen), (_work, _nothingOpen)]),
+    talks = Empty.empty(),
+    turns = 0,
     isLate = False,
     machines = Map.fromArray([("app", "work\n"), ("lost", "elsewhere")]),
     now = Samples.morning,
@@ -238,14 +240,18 @@ aTicketTakenAwayStopsItsSessionAndComesBackToIt[Test, Async]() {
 aCheckIsAFreshSessionAndWorkGoesBackToTheOldOne[Test, Async]() {
   checked = _then(_working(), (world) -> _moves(world, "loop", 1, Ticket.todo, Ticket.check))
   Test.assertEqual([_newTab(2, 1)], _did(checked))
-  back = _then(checked, (world) -> _moves(world, "loop", 1, Ticket.check, Ticket.todo))
+  back = _then(checked, (world) ->
+    _moves(world.works("tab1", False), "loop", 1, Ticket.check, Ticket.todo)
+  )
   Test.assertEqual([_again("tab1", Ticket.todo)], _did(back))
   next = _then(back, (world) -> _moves(world, "loop", 1, Ticket.todo, Ticket.check))
   Test.assertEqual([_newTab(3, 1)], _did(next))
 }
 
 theAnswerInYouBringsTheTicketBackToItsSession[Test, Async]() {
-  asked = _then(_working(), (world) -> _moves(world, "loop", 1, Ticket.todo, Ticket.you))
+  asked = _then(_working(), (world) ->
+    _moves(world.works("tab1", False), "loop", 1, Ticket.todo, Ticket.you)
+  )
   says = (String user) -> (World world) ->
     _does(world, user, Samples.waiting(1, Ticket.you), Commented(text = "Yes."))
   byAgent = _then(asked, says("helper"))
@@ -436,6 +442,140 @@ aLongSessionLeavesTheRestToAFreshOne[Test, Async]() {
   asked = _then(fresh, (one) -> _moves(one, "loop", 1, Ticket.todo, Ticket.you))
   back = _then(asked, (one) -> _moves(one, "ada", 1, Ticket.you, Ticket.todo))
   Test.assertEqual([_again("tab2", Ticket.todo)], _did(back))
+}
+
+Did _dropped(String tab, String text) {
+  Dropped(tab, text)
+}
+
+// All that Loop says to a session, and what the owner says to it in desk.
+Array<String> _ofLoop =
+  [Briefing.again(TicketId(1), Ticket.todo), "New on ticket 1:\n\nada wrote: Yes.", Seats.relief]
+
+String _ofOwner = "Look at ticket 1 again."
+
+aTicketThatLeavesItsSessionLeavesNothingOfLoopsInTheQueue[Test, Async]() {
+  waits = (World world) -> world.queues("tab1", [_ofOwner] ++ _ofLoop)
+  dropped = _ofLoop.map((text) -> _dropped("tab1", text))
+  // Handed on, before the next session opens.
+  on = _then(_working(), (world) -> _moves(waits(world), "loop", 1, Ticket.todo, Ticket.check))
+  Test.assertEqual(dropped ++ [_newTab(2, 1)], _did(on))
+  (_, world) = on
+  Test.assertEqual([_ofOwner], world.unread("tab1"))
+  // Taken away.
+  taken = _then(_working(), (one) -> _moves(waits(one), "ada", 1, Ticket.todo, Ticket.you))
+  (_, after) = taken
+  Test.assertEqual([_ofOwner], after.unread("tab1"))
+  Test.assert(_did(taken).contains(Interrupted(tab = "tab1")))
+  // Given up in the middle of a command.
+  (_, stopped) = _then(_working(), (one) -> _at(waits(one), 241))
+  Test.assertEqual([_ofOwner], stopped.unread("tab1"))
+}
+
+whatWaitsForTheSessionOfATicketStays[Test, Async]() {
+  (crew, world) = _then(_working(), (one) -> one.queues("tab1", _ofLoop))
+  Test.assertEqual(([], _ofLoop), (world.did, world.unread("tab1")))
+  // Also when Loop starts anew and does not know its session yet.
+  look = [_reached(world, Here), Rung]
+  (_, anew) = TestWorld.through(_config, (Engine.empty, world), look)
+  Test.assertEqual(([], _ofLoop), (anew.did, anew.unread("tab1")))
+}
+
+// It hands the ticket on and works on, as one that thinks that its first try did not work.
+aSessionAtWorkIsNotToldThatTheTicketIsItsAgain[Test, Async]() {
+  handsOn = (World world) ->
+    _does(world, "loop", Samples.waiting(1, Ticket.todo), Assigned(to = None))
+  once = _then(_working(), handsOn)
+  Test.assertEqual(([], (Some(Ticket.todo), True)), (_did(once), _where(once, 1)))
+  twice = _then(once, handsOn)
+  Test.assertEqual(([], (Some(Ticket.todo), True)), (_did(twice), _where(twice, 1)))
+  // What is new on the ticket reaches it still, and so does the ticket when its turn ends.
+  told = _then(twice, (world) ->
+    _does(world, "ada", Samples.held(1, Ticket.todo), Commented(text = "Yes."))
+  )
+  news = Said(tab = "tab1", manner = IntoTheTurn, text = "New on ticket 1:\n\nada wrote: Yes.")
+  Test.assertEqual([news], _did(told))
+  Test.assertEqual([_reminded("tab1")], _did(_then(told, (world) -> world.works("tab1", False))))
+}
+
+// deskd has not told yet that the first message began a turn.
+aSessionThatWasJustToldIsNotToldAgain[Test, Async]() {
+  idle = _then(_working(), (world) ->
+    _moves(world.works("tab1", False), "loop", 1, Ticket.todo, Ticket.you)
+  )
+  back = _then(idle, (world) -> _moves(world, "ada", 1, Ticket.you, Ticket.todo))
+  Test.assertEqual([_again("tab1", Ticket.todo)], _did(back))
+  (crew, world) = back
+  handed =
+    _does(world.works("tab1", True), "loop", Samples.waiting(1, Ticket.todo), Assigned(to = None))
+  again = TestWorld.through(_config, (crew, World(...handed, did = [])), [Rung, Rung])
+  Test.assertEqual(([], (Some(Ticket.todo), True)), (_did(again), _where(again, 1)))
+}
+
+// What a stop held in the queue would go out with the next message.
+aSessionThatIsToldAgainHearsNothingOld[Test, Async]() {
+  asked = _then(_working(), (world) ->
+    _moves(world.works("tab1", False), "loop", 1, Ticket.todo, Ticket.you)
+  )
+  back = _then(asked, (world) ->
+    _moves(world.queues("tab1", [_ofOwner] ++ _ofLoop), "ada", 1, Ticket.you, Ticket.todo)
+  )
+  dropped = _ofLoop.map((text) -> _dropped("tab1", text))
+  Test.assertEqual(dropped ++ [_again("tab1", Ticket.todo)], _did(back))
+}
+
+// The session in `tab1` was relieved and handed ticket 1 on, which another has now in `tab2`. The first
+// is in its last turn still.
+(Crew, World) _relieved[Async]() {
+  (crew, first) = _working()
+  filled = _here(Filled(tab = TabId("tab1"), percent = 25))
+  long = TestWorld.through(_config, (crew, _at(first, 60)), [filled])
+  _then(long, (world) -> world.happens(
+    "loop",
+    Samples.waiting(1, Ticket.todo),
+    [Commented(text = "Progress: half."), Assigned(to = None)]
+  ))
+}
+
+aRelievedSessionThatBeginsAgainIsStopped[Test, Async]() {
+  handed = _relieved()
+  Test.assertEqual([_newTab(2, 1)], _did(handed))
+  // It is left to its last words.
+  finishing = _then(_then(handed, (world) -> world.works("tab2", True)), _same)
+  Test.assertEqual([], _did(finishing))
+  stops = [Interrupted(tab = "tab1")]
+  // One turn follows the other so closely that deskd shows no pause.
+  Test.assertEqual(stops, _did(_then(finishing, (world) -> world.begins("tab1"))))
+  // It ends, and something wakes it. deskd's word is enough to look.
+  (crew, ended) = _then(finishing, (world) -> world.works("tab1", False))
+  Test.assertEqual([], ended.did)
+  woken = ended.works("tab1", True)
+  listed = [_here(Listed(_shown(woken, Here)))]
+  again = TestWorld.through(_config, (crew, woken), listed)
+  Test.assertEqual(stops, _did(again))
+  // Loop looks after a minute whether that turn has ended.
+  Test.assertEqual(Some(Samples.after(61)), _wakes(again))
+  // Also when Loop started anew meanwhile.
+  anew = TestWorld.through(_config, (Engine.empty, woken), [_reached(woken, Here), Rung])
+  Test.assert(_did(anew).contains(Interrupted(tab = "tab1")))
+}
+
+aRelievedSessionThatEndsBeforeLoopLooksIsStoppedAsWell[Test, Async]() {
+  (crew, first) = _working()
+  filled = _here(Filled(tab = TabId("tab1"), percent = 25))
+  long = TestWorld.through(_config, (crew, _at(first, 60)), [filled])
+  handed = _then(long, (world) ->
+    _does(world.works("tab1", False), "loop", Samples.waiting(1, Ticket.todo), Assigned(to = None))
+  )
+  Test.assertEqual([_newTab(2, 1)], _did(handed))
+  woken = _then(handed, (world) -> world.works("tab1", True))
+  Test.assertEqual([Interrupted(tab = "tab1")], _did(woken))
+}
+
+aRelievedSessionIsLeftAloneWhenNobodyElseHasItsTicket[Test, Async]() {
+  asked = _then(_relieved(), (world) -> _moves(world, "loop", 1, Ticket.todo, Ticket.you))
+  ended = _then(asked, (world) -> world.works("tab1", False))
+  Test.assertEqual([], _did(_then(ended, (world) -> world.works("tab1", True))))
 }
 
 aSessionThatHangsInItsWorkIsStoppedAfterFourHours[Test, Async]() {

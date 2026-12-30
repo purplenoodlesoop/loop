@@ -1,10 +1,10 @@
 // The client against a server that answers as deskd does, over a socket.
 
 import Core.Seats (Manner, Place, TabId)
-import Desk.Desks (DeskError, Desks, Patience, Signal)
+import Desk.Desks (DeskError, Desks, Patience, Signal, Talk)
 import Desk.Machines (Machine)
 import Desk.Samples
-import Desk.V1.Claude as Claude (Content, Priority, TurnState)
+import Desk.V1.Claude as Claude (Content, Priority, QueuedMessage, TurnState)
 import Desk.V1.Events as Events (Event, ItemChanged, Kind, Resync, SubscribeResponse)
 import Desk.V1.Status as Status (GetStatusResponse, StatusSnapshot, Usage, UsageWindow)
 import Desk.V1.Tabs as Wire
@@ -34,7 +34,10 @@ type _Asked =
   | Labelled(String tab, Map<String, String> labels)
   | Said(String tab, Priority priority, String text)
   | Interrupted(String tab)
+  | Dropped(String tab, String message)
   | Subscribed(UInt64 after)
+
+QueuedMessage _waits = QueuedMessage(id = "q", text = "Go on.", images = [])
 
 Array<Route<r>> _calls(Chan<_Asked> asked) {
   [
@@ -56,6 +59,18 @@ Array<Route<r>> _calls(Chan<_Asked> asked) {
     Server.unary(Claude.claudeSend, (_, request) -> {
       asked.send(Said(tab = request.tabId, priority = request.priority, text = request.text))
       Claude.SendResponse(queuedId = "q")
+    }),
+    Server.unary(Claude.claudeHistory, (_, _) -> {
+      Claude.ClaudeTabState blank = Samples.blank()
+      Claude.Liveness live = Samples.blank()
+      turnStartedAt = Some(Timestamp(seconds = 5, nanos = 7))
+      liveness = Some(Claude.Liveness(...live, turnStartedAt))
+      state = Some(Claude.ClaudeTabState(...blank, queue = [_waits], liveness))
+      Claude.HistoryResponse(items = [], state, sequence = 0, earlier = False)
+    }),
+    Server.unary(Claude.claudeDropQueued, (_, request) -> {
+      asked.send(Dropped(tab = request.tabId, message = request.queuedId))
+      Claude.DropQueuedResponse
     }),
     Server.unary(Claude.claudeInterrupt, (_, request) -> {
       asked.send(Interrupted(tab = request.tabId))
@@ -101,6 +116,8 @@ eachRequestReachesItsMethod[Test, Go, Async]() {
   Test.assertEqual(Ok(()), Desks.label(Here, TabId("t"), labels))
   Test.assertEqual(Ok(()), Desks.say(Here, TabId("t"), IntoTheTurn, "now"))
   Test.assertEqual(Ok(()), Desks.say(Here, TabId("t"), AsANewTurn, "next"))
+  Test.assertEqual(Ok(Talk(turn = Some("5.7"), queue = [_waits])), Desks.talk(Here, TabId("t")))
+  Test.assertEqual(Ok(()), Desks.drop(Here, TabId("t"), "q"))
   Test.assertEqual(Ok(()), Desks.interrupt(Here, TabId("t")))
   asked.close()
   Test.assertEqual(
@@ -110,6 +127,7 @@ eachRequestReachesItsMethod[Test, Go, Async]() {
       Labelled(tab = "t", labels),
       Said(tab = "t", priority = PriorityNow, text = "now"),
       Said(tab = "t", priority = PriorityNext, text = "next"),
+      Dropped(tab = "t", message = "q"),
       Interrupted(tab = "t")
     ],
     _taken(asked)
