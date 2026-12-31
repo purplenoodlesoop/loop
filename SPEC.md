@@ -53,7 +53,8 @@ project; what is true of one project or one machine stands in its own `CLAUDE.md
 Before building, the session writes a few observable outcomes under `Done when:`.
 Only the owner can explicitly exempt a trivial change from Check. The checker compares
 those outcomes with the request and tries them before reading the author's tests and
-reasoning. After two returns the owner decides. Subagents may read and review only.
+reasoning. After two returns the checker says how the owner's words and the project's rules settle it;
+the owner is asked only what those do not answer, and at a fifth return. Subagents may read and review only.
 
 A large goal with independent parts stays on one coordinating ticket. Each part gets
 its own ticket, boundaries and outcome. The coordinator waits for the parts with
