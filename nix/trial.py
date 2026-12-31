@@ -254,3 +254,45 @@ with subtest("what waits as a relieved session hands on: loop's goes, and anothe
     )
     machine.succeed("touch /tmp/q-finish")
     comes_to(n, "done")
+
+with subtest("the export misses a column and a fresh check tries the repair"):
+    export = write_ticket(
+        "Export name and date",
+        """
+        if kb show 8 | grep -q '"column": "check"'; then
+          if grep -qx name,date /tmp/report; then
+            kb set 8 --column done --assignee none --comment "Both columns present."
+          else
+            kb set 8 --column todo --assignee none --comment "Date missing."
+          fi
+        elif test -f /tmp/report; then
+          echo name,date > /tmp/report
+          kb set 8 --column check --assignee none
+        else
+          kb comment 8 "Done when: the header is name,date."
+          echo name > /tmp/report
+          kb set 8 --column check --assignee none
+        fi
+        """,
+    )
+    comes_to(export, "done")
+    assert [said for _, said in comments(export)] == [
+        "Done when: the header is name,date.",
+        "Date missing.",
+        "Both columns present.",
+    ]
+    checks = [tab for role, tab in seats(export) if role == "check"]
+    assert len(set(checks)) == 2, seats(export)
+
+with subtest("an owner-exempt spelling correction needs only one session"):
+    spelling = write_ticket(
+        "Trivial, skip Check for this spelling correction",
+        """
+        kb comment 9 "Done when: the heading says Report."
+        echo Report > /tmp/heading
+        grep -qx Report /tmp/heading
+        kb set 9 --column done --assignee none
+        """,
+    )
+    comes_to(spelling, "done")
+    assert len(seats(spelling)) == 1

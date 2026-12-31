@@ -42,9 +42,19 @@ That is all of it. The board is the only memory, so loop and every session can b
 | **Check** | A fresh session looks at the result before it lands. |
 | **Done** | It is there and works. |
 
-Everything a session is told is in [`prose/`](./prose), about 570 words. Read it before you run loop:
+Everything a session is told is in [`prose/`](./prose), under 1,000 words. Read it before you run loop:
 sessions work with every permission, so the machine and its accounts are what limits them. Give loop an
 account of its own that can reach only what it may change.
+
+Before building, the session writes a few observable outcomes under `Done when:`.
+Only the owner can explicitly exempt a trivial change from Check. The checker compares
+those outcomes with the request and tries them before reading the author's tests and
+reasoning. After two returns the owner decides. Subagents may read and review only.
+
+A large goal with independent parts stays on one coordinating ticket. Each part gets
+its own ticket, boundaries and outcome. The coordinator waits for the parts with
+`Waits on: #12, #13`, integrates them and sends the whole result to Check.
+These are instructions to sessions. The scheduler does not interpret the work.
 
 ## Setting it up
 

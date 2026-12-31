@@ -695,3 +695,33 @@ whatFailedIsTriedAgainSoonAndThenMoreSeldom[Test, Async]() {
   )
   Test.assertEqual(Some(Samples.after(240).add(Time.milliseconds(1))), _wakes(back))
 }
+
+aGoalWaitsForAllThreePartsAndHasItsOwnCheck[Test, Async]() {
+  world = _with([
+    Samples.waiting(1, Ticket.waiting),
+    Samples.waiting(2, Ticket.you),
+    Samples.waiting(3, Ticket.you),
+    Samples.waiting(4, Ticket.you)
+  ])
+  told = World(
+    ...world,
+    board = world.board.map((page) ->
+      if page.ticket.id == TicketId(1) {
+        Page(...page, body = "Export a report.\nWaits on: #2, #3, #4")
+      } else {
+        page
+      }
+    )
+  )
+  first = _then(_started(told), (now) -> _moves(now, "loop", 2, Ticket.you, Ticket.done))
+  second = _then(first, (now) -> _moves(now, "loop", 4, Ticket.you, Ticket.done))
+  (before, _) = _where(second, 1)
+  Test.assertEqual(Some(Ticket.waiting), before)
+  ready = _then(second, (now) -> _moves(now, "loop", 3, Ticket.you, Ticket.done))
+  (after, _) = _where(ready, 1)
+  Test.assertEqual(Some(Ticket.todo), after)
+  working = _then(ready, (now) -> now)
+  Test.assertEqual([_newTab(1, 1)], _did(working))
+  checked = _then(working, (now) -> _moves(now, "loop", 1, Ticket.todo, Ticket.check))
+  Test.assertEqual([_newTab(2, 1)], _did(checked))
+}
