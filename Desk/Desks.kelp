@@ -17,7 +17,8 @@ import Desk.V1.Claude as Claude (
 )
 import Desk.V1.Events as Events (Event, Kind, SubscribeRequest)
 import Desk.V1.Status as Status (GetStatusRequest, StatusSnapshot)
-import Desk.V1.Tabs as Wire (OpenRequest, SetLabelsRequest)
+import Desk.V1.Shell (ReadRequest)
+import Desk.V1.Tabs as Wire (CloseRequest, OpenRequest, SetLabelsRequest)
 import Desk.V1.Workspace as Workspace (AddProjectRequest, GetRequest, WorkspaceSnapshot)
 import Lib.Http (Header)
 import Lib.Protobuf (Message)
@@ -35,6 +36,7 @@ import Lib.Rpc.Client (
 import Std.File (FileError)
 import Std.Int
 import Std.Map (Map)
+import Std.String
 import Std.Task
 import Std.Time (Clock, Duration)
 import Std.UInt64
@@ -66,7 +68,10 @@ effect Desks {
   /// Takes a message out of the tab's queue. It is denied when the message has been read.
   Result<DeskError, ()> drop(Place place, TabId tab, String message),
   /// Ends the turn that the tab is in.
-  Result<DeskError, ()> interrupt(Place place, TabId tab)
+  Result<DeskError, ()> interrupt(Place place, TabId tab),
+  /// What the command of this shell has shown, when it has ended.
+  Result<DeskError, Option<String>> shown(Place place, TabId tab),
+  Result<DeskError, ()> close(Place place, TabId tab)
 }
 
 String errorMessage(DeskError error) {
@@ -106,7 +111,15 @@ a run[Go, Calls, Async, r](Map<Place, Machine> machines, a fn[Desks, Calls, r]()
       _ask(machines, place, Claude.claudeDropQueued, request, (_) -> ())
     },
     Desks.interrupt(place, TabId(tab)) ->
-      _ask(machines, place, Claude.claudeInterrupt, InterruptRequest(tabId = tab), (_) -> ())
+      _ask(machines, place, Claude.claudeInterrupt, InterruptRequest(tabId = tab), (_) -> ()),
+    Desks.shown(place, TabId(tab)) ->
+      _ask(machines, place, Shell.shellRead, ReadRequest(tabId = tab), (answer) ->
+        if answer.exited { Some(String.fromBytesLossy(answer.data)) } else { None }
+      ),
+    Desks.close(place, TabId(tab)) -> {
+      request = CloseRequest(tabId = tab, duringTurnConfirmed = True)
+      _ask(machines, place, Wire.tabsClose, request, (_) -> ())
+    }
   }
 }
 
@@ -188,6 +201,8 @@ type Signal =
   | InTurn(TabId tab, String turn)
   /// How much of what the session in the tab can keep in mind is used, in percent.
   | Filled(TabId tab, Int percent)
+  /// The command of the shell in the tab has ended.
+  | Ended(TabId)
   /// How much of its plan is used, in percent.
   | Used(Float)
 
@@ -264,6 +279,7 @@ _hear[Calls, Calling, State<UInt64>, r](_Desk desk, Event event, fn[Async, r](Si
         .flatMap(_percent)
         .forEach((percent) -> tell(Filled(tab = TabId(state.tabId), percent)))
     },
+    Some(KindShellExited(shellExited = ended)) -> tell(Ended(TabId(ended.tabId))),
     Some(Events.Status(status)) -> tell(Used(_usedOf(status))),
     // Events were missed.
     Some(KindResync(...)) -> tell(Listed(_workspace(desk))),

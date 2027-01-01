@@ -52,11 +52,15 @@ let
             LOOP_PROJECTS = "${cfg.stateDir}/projects";
             LOOP_WORK = "${cfg.stateDir}/work";
             LOOP_QUEUE = "${cfg.stateDir}/queue.json";
+            LOOP_COSTS = "${cfg.stateDir}/costs.json";
             LOOP_MODEL = cfg.model;
             LOOP_CAP = toString cfg.cap;
             LOOP_DESKD = cfg.deskd.socket;
             LOOP_MACHINES = builtins.toJSON cfg.machines;
             LOOP_REST_PERCENT = toString cfg.deskd.restPercent;
+          }
+          // lib.optionalAttrs (cfg.dailyCredits != null) {
+            LOOP_DAILY_CREDITS = toString cfg.dailyCredits;
           }
           // lib.optionalAttrs (cfg.skillsRepo != null) { LOOP_SKILLS = skillsClone; };
           preStart = ''
@@ -229,6 +233,13 @@ let
       type = types.ints.positive;
       default = 3;
       description = "How many tickets this machine works on at once, and each of `machines` that names no `cap`.";
+    };
+
+    dailyCredits = mkOption {
+      type = types.nullOr types.ints.positive;
+      default = null;
+      example = 3000;
+      description = "How many credits the sessions may take on a day before the owner is told, once a day; nothing is stopped for it. Only Kiro tells its credits.";
     };
 
     sessionPackages = mkOption {

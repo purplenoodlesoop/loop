@@ -161,6 +161,20 @@ a minute, or its stream ends, Loop opens it again and looks once.
   minutes), so there one command waits for the end of a run. After more than five minutes the next request costs about
   twice, which is less than two looks. Loop takes it for standing still after eight hours there, and
   not after four, since the command waits for its turn to build as well.
+- **What it cost** is in `costs.json` in loop's folder, for Kiro, the one agent that we know to tell it. Kiro
+  writes two files of a session when a turn is over, and deskd does not pass on what is in them. So
+  then a shell on that machine, off the screen and closed at once, reads them (`Desk/Kiro`), and deskd tells when it
+  has ended. For each session there are the ticket, its column, whether it went on where another had grown
+  long (`isGoingOn`), the requests and credits of each day, how full it got, and its `beginning`: the requests
+  and credits until it first changed something, which is what a fresh one costs. By these `full` is set. Before
+  there was a limit, a session after a hand-over took 15 requests and 10 credits in the middle, 24 and 19 on
+  average, over 34 of them. The last thousand sessions are kept, and a turn that ends while loop or the machine
+  is away is counted when the session's next one ends. Over `dailyCredits` on a day, the ticket gets one
+  comment that begins `Tell:`, and nothing is stopped.
+- **What fills a session in Kiro**, by letters, in the same sessions: files and `git diff` a third, the
+  commands that it writes itself a sixth, whole tickets an eighth, its thoughts a tenth. The opening is small, 1.3 %
+  of what it can keep: loop's instructions a tenth of that, and the rest Kiro's own, its tools, and the
+  steering files of that machine.
 
 ## Desk
 
@@ -198,7 +212,7 @@ done are hidden, and those of checks that sent the ticket back.
 ## Configuration
 
 `nixos/module.nix`, `services.loop`; each option says what it is. `cap` is the room of this machine and
-of each that names none; `deskd.restPercent` the use at which a machine rests; `machines` the others, each
+of each that names none; `deskd.restPercent` the use at which a machine rests; `dailyCredits` what a day may take before the owner is told; `machines` the others, each
 with the file of the key that its deskd knows this machine by (`keyFile`, from `deskd key <address>`).
 `services.loop.instances.<name>` is another loop on the same host, with its own account, state, board
 and unit `loop-<name>`. deskd has to run as loop's user.

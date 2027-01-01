@@ -23,6 +23,10 @@ type Config(
   String projects,
   /// The file in which Loop says what waits for a seat.
   Option<String> queue,
+  /// The file in which Loop keeps what the sessions cost.
+  Option<String> costs,
+  /// Of how many credits on a day the owner is told.
+  Option<Float> dailyCredits,
   /// The model of the sessions in Claude Code.
   String model,
   Map<Place, Machine> machines,
@@ -57,6 +61,8 @@ Config read[Go, Fail<ConfigError>]() {
     skills = Process.variable("LOOP_SKILLS"),
     projects,
     queue = Process.variable("LOOP_QUEUE"),
+    costs = Process.variable("LOOP_COSTS"),
+    dailyCredits = Process.variable("LOOP_DAILY_CREDITS").flatMap(Float.parse),
     model = _text("LOOP_MODEL"),
     machines = mapError(
       (Machines.Unread error) -> Unread(variable = "LOOP_MACHINES", why = error.errorMessage()),

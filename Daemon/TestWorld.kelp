@@ -1,6 +1,7 @@
 /// A board, the machines and the host's files, all in memory. The board and the deskds do what they are
 /// asked, as the real ones do, and it is kept what that was.
 
+import Core.Costs (Costs)
 import Core.Event (Deed, Event, EventId, Page)
 import Core.Samples
 import Core.Seats (Manner, Place, Queued, TabId)
@@ -14,6 +15,7 @@ import Desk.Briefing (Prose)
 import Desk.Desks (DeskError, Desks, Talk)
 import Desk.Samples as DeskSamples
 import Desk.V1.Claude (QueuedMessage)
+import Desk.V1.Tabs (What)
 import Desk.V1.Workspace as Workspace (Activity, Tab, WorkspaceSnapshot)
 import Std.Map (Map)
 import Std.Task
@@ -25,6 +27,8 @@ type Did =
   | Said(String tab, Manner manner, String text)
   | Interrupted(String tab)
   | Dropped(String tab, String text)
+  | Asked(String tab, String command)
+  | Closed(String tab)
 
 type World(
   Array<Page> board,
@@ -40,6 +44,9 @@ type World(
   Instant now,
   /// What Loop said last of what waits for a seat.
   Array<Queued> queue,
+  Costs costs,
+  /// What a shell has shown whose command has ended.
+  Map<String, String> shells,
   Array<Did> did
 )
 
@@ -137,7 +144,10 @@ a _onDesks[State<World>, r](a fn[Desks, State<World>, r]() action) {
       Tab blank = DeskSamples.blank()
       id = "tab${_tabs(workspace).length() + 1}"
       tab = Tab(...blank, id, labels = request.labels.filter((_, value) -> value != ""))
-      Opened(place, tab = id, prompt = request.prompt)._note()
+      _note(match request.what {
+        Some(WhatNewShell(newShell = shell)) -> Asked(tab = id, command = shell.command),
+        else -> Opened(place, tab = id, prompt = request.prompt)
+      })
       _put(
         place,
         _inProjects(workspace, (project) ->
@@ -171,6 +181,16 @@ a _onDesks[State<World>, r](a fn[Desks, State<World>, r]() action) {
         World(...world, talks = world.talks.insert(tab, Talk(...talk, queue)))
       )
     }),
+    Desks.shown(place, TabId(tab)) -> _workspace(place).map((_) -> State.get().shells.get(tab)),
+    Desks.close(place, TabId(tab)) -> {
+      Closed(tab)._note()
+      _workspace(place).map((workspace) -> _put(
+        place,
+        _inProjects(workspace, (project) ->
+          Workspace.Project(...project, tabs = project.tabs.filter((one) -> one.id != tab))
+        )
+      ))
+    },
     Desks.interrupt(place, TabId(tab)) -> {
       Interrupted(tab)._note()
       _workspace(place).map((_) -> State.update((world) -> world._isAt(tab, None)))
@@ -279,6 +299,8 @@ a _onHost[State<World>, r](a fn[Host, Journal, Clock, State<World>, r]() action)
   match action() {
     Host.machineOf(Ticket.Project(name)) -> State.get().machines.get(name),
     Host.refreshSkills() -> (),
+    Host.costs() -> State.get().costs,
+    Host.keepCosts(costs) -> State.update((world) -> World(...world, costs)),
     Host.tellQueue(queue) -> State.update((world) -> World(...world, queue)),
     Journal.write(_, _) -> (),
     Clock.now() -> State.get().now,

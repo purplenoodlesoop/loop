@@ -5,7 +5,8 @@ import Desk.Desks (DeskError, Desks, Patience, Signal, Talk)
 import Desk.Machines (Machine)
 import Desk.Samples
 import Desk.V1.Claude as Claude (Content, Priority, QueuedMessage, TurnState)
-import Desk.V1.Events as Events (Event, ItemChanged, Kind, Resync, SubscribeResponse)
+import Desk.V1.Events as Events (Event, ItemChanged, Kind, Resync, ShellExited, SubscribeResponse)
+import Desk.V1.Shell (ReadResponse)
 import Desk.V1.Status as Status (GetStatusResponse, StatusSnapshot, Usage, UsageWindow)
 import Desk.V1.Tabs as Wire
 import Desk.V1.Workspace as Workspace (
@@ -22,6 +23,7 @@ import Lib.Rpc.Client (CallStreams, Calls)
 import Lib.Rpc.Server (Listen, Route)
 import Lib.Unix (Callers)
 import Std.Array
+import Std.Bytes
 import Std.Chan (Chan)
 import Std.File (FileError)
 import Std.Map (Map)
@@ -36,6 +38,7 @@ type _Asked =
   | Said(String tab, Priority priority, String text)
   | Interrupted(String tab)
   | Dropped(String tab, String message)
+  | Closed(String tab, Bool isSure)
   | Subscribed(UInt64 after)
 
 QueuedMessage _waits = QueuedMessage(id = "q", text = "Go on.", images = [])
@@ -76,6 +79,16 @@ Array<Route<r>> _calls(Chan<_Asked> asked) {
     Server.unary(Claude.claudeInterrupt, (_, request) -> {
       asked.send(Interrupted(tab = request.tabId))
       Claude.InterruptResponse
+    }),
+    Server.unary(Shell.shellRead, (_, request) -> ReadResponse(
+      data = Bytes.fromString("done"),
+      sequence = 0,
+      exited = request.tabId == "ended",
+      exitCode = 0
+    )),
+    Server.unary(Wire.tabsClose, (_, request) -> {
+      asked.send(Closed(tab = request.tabId, isSure = request.duringTurnConfirmed))
+      Wire.CloseResponse(needsConfirmation = False)
     })
   ]
 }
@@ -124,6 +137,11 @@ eachRequestReachesItsMethod[Test, Go, Async]() {
   Test.assertEqual(Ok(Talk(turn = Some("5.7"), queue = [_waits])), Desks.talk(Here, TabId("t")))
   Test.assertEqual(Ok(()), Desks.drop(Here, TabId("t"), "q"))
   Test.assertEqual(Ok(()), Desks.interrupt(Here, TabId("t")))
+  Test.assertEqual(
+    (Ok(Some("done")), Ok(None)),
+    (Desks.shown(Here, TabId("ended")), Desks.shown(Here, TabId("t")))
+  )
+  Test.assertEqual(Ok(()), Desks.close(Here, TabId("t")))
   asked.close()
   Test.assertEqual(
     [
@@ -133,7 +151,8 @@ eachRequestReachesItsMethod[Test, Go, Async]() {
       Said(tab = "t", priority = PriorityNow, text = "now"),
       Said(tab = "t", priority = PriorityNext, text = "next"),
       Dropped(tab = "t", message = "q"),
-      Interrupted(tab = "t")
+      Interrupted(tab = "t"),
+      Closed(tab = "t", isSure = True)
     ],
     _taken(asked)
   )
@@ -282,6 +301,7 @@ aMachineTellsWhatHappensOnItsTabs[Test, Go, Async]() {
     _event(41, ClaudeState(claudeState = Claude.ClaudeTabState(...state, liveness))),
     _listed(42, ActivityIdle),
     _event(43, Events.Status(status)),
+    _event(43, KindShellExited(shellExited = ShellExited(tabId = "s", exitCode = 0))),
     _missed(44)
   ])
   with address = _served(_telling(streams, Chan.make(2), () -> Task.forever()))
@@ -295,9 +315,10 @@ aMachineTellsWhatHappensOnItsTabs[Test, Go, Async]() {
       InTurn(tab = TabId("t"), turn = "5.7"),
       Listed(_tabs(ActivityIdle)),
       Used(100.0),
+      Ended(TabId("s")),
       Listed(_tabs(ActivityWorking))
     ],
-    _signals(9, address, Desks.usual)
+    _signals(10, address, Desks.usual)
   )
 }
 

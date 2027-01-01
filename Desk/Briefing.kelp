@@ -3,7 +3,7 @@
 import Core.Seats
 import Core.Ticket (Slug, TicketId)
 import Desk.Machines (Agent, Machine)
-import Desk.V1.Tabs (NewAgent, NewClaude, Offscreen, OpenRequest, Placement, What, Where)
+import Desk.V1.Tabs (NewAgent, NewClaude, NewShell, Offscreen, OpenRequest, Placement, What, Where)
 import Lib.Rpc (Address)
 import Std.File (FileError)
 import Std.Map (Map)
@@ -19,6 +19,22 @@ Prose read[Go, Fail<FileError>](String folder) {
     todo = file("todo"),
     check = file("check"),
     agent = file("agent")
+  )
+}
+
+/// A shell off the owner's screen that runs this command.
+OpenRequest shell(String project, Map<String, String> labels, String command) {
+  OpenRequest(
+    projectId = project,
+    what = Some(WhatNewShell(newShell = NewShell(command))),
+    placement = Some(Placement(where = Some(WhereOffscreen(offscreen = Offscreen)))),
+    labels,
+    instructions = "",
+    model = "",
+    permissionMode = "",
+    cwd = "",
+    prompt = "",
+    effort = ""
   )
 }
 

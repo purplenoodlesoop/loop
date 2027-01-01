@@ -1,0 +1,25 @@
+import Core.Costs (Cost, Figures, Spent)
+import Core.Ticket (TicketId)
+
+Cost _cost(String session, Array<(String, Float)> days) {
+  spent = days.map(((day, credits)) -> Spent(day, requests = 1, credits))
+  figures = Figures(session, days = spent, full = 20.0, beginning = None)
+  Cost(ticket = TicketId(1), column = Ticket.todo, isGoingOn = False, figures)
+}
+
+theFiguresOfASessionTakeThePlaceOfThoseBefore[Test]() {
+  costs = [
+    _cost("a", [("2026-12-31", 5.0)]),
+    _cost("b", [("2027-01-01", 2.0)]),
+    _cost("a", [("2026-12-31", 5.0), ("2027-01-01", 4.0)])
+  ].fold(Costs.none, Costs.with)
+  Test.assertEqual(2, costs.sessions.length())
+  Test.assertEqual([5.0, 6.0], ["2026-12-31", "2027-01-01"].map((day) -> costs.on(day)))
+}
+
+theOwnerIsToldOnceOfADay[Test]() {
+  last = _cost("a", [("2026-12-31", 90.0), ("2027-01-01", 11.0)])
+  costs = Costs.none.with(last)
+  Test.assertEqual([None, Some("2027-01-01")], [11.0, 10.0].map((limit) -> costs.over(last, limit)))
+  Test.assertEqual(None, costs.isTold("2027-01-01").over(last, 10.0))
+}
