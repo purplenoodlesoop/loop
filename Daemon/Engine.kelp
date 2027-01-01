@@ -4,7 +4,7 @@
 import Core.Event (Page)
 import Core.Origin (Origin)
 import Core.Return
-import Core.Seats (Hold, Manner, Place, Queued, Seat, Sight, Step, TabId)
+import Core.Seats (Hold, Length, Manner, Place, Queued, Seat, Sight, Step, TabId)
 import Core.Ticket (Slug, Ticket, TicketId, User)
 import Daemon.Board (Board, BoardError, Change, Holder)
 import Daemon.Config (Config)
@@ -543,7 +543,7 @@ _settle[Working](Config config, Prose prose, User me, Array<Ticket> worked, Aske
   match (Tabs.of(tabs, id, asked.ticket.column), held) {
     (Some(tab), _) if tab.isBusy -> {
       _forget(id)
-      _goOn(asked.ticket, asked.place, _stays(asked.place, tab))
+      _goOn(config, asked.ticket, asked.place, _stays(asked.place, tab))
     },
     // It heard nothing yet, and at worst hears it twice.
     (Some(_), Some(ticket)) -> {
@@ -705,10 +705,14 @@ _takeUp[Working](Config config, Prose prose, Ticket ticket, Place place) {
   if !crew.seats.contains(ticket.id) && !crew.unsure.contains(ticket.id) {
     with view = crew._view(place).forEach()
     match Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column) {
-      Some(tab) -> _goOn(ticket, place, tab),
+      Some(tab) -> _goOn(config, ticket, place, tab),
       None -> if !view.isResting { _sitDown(config, prose, ticket) }
     }
   }
+}
+
+Length _longest(Config config, Place place) {
+  config.machines.get(place).fold(Seats.usual, (_, machine) -> machine.longest())
 }
 
 // It has its ticket anew, and was asked for its seat when it had it before.
@@ -717,7 +721,7 @@ SeatTab _stays[Desks, Journal, State<Crew>](Place place, SeatTab tab) {
   SeatTab(...tab, isGivingWay = False)
 }
 
-_goOn[Working](Ticket ticket, Place place, SeatTab tab) {
+_goOn[Working](Config config, Ticket ticket, Place place, SeatTab tab) {
   with page = _known(Board.page(ticket.id)).forEach()
   _keep(
     ticket.id,
@@ -730,6 +734,7 @@ _goOn[Working](Ticket ticket, Place place, SeatTab tab) {
       isReminded = False,
       satAt = Clock.now(),
       filled = 0,
+      longest = _longest(config, place),
       isRelieved = tab.isRelieved,
       isGivingWay = tab.isGivingWay,
       movedAt = Clock.now(),
@@ -756,7 +761,7 @@ _sitDown[Working](Config config, Prose prose, Ticket ticket) {
       now = State.get().machines
         .get(place)
         .flatMap((view) -> Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column))
-      _goOn(ticket, place, _stays(place, now.getOr(tab)))
+      _goOn(config, ticket, place, _stays(place, now.getOr(tab)))
     },
     Ok(_Told(tab)) -> {
       _keep(
@@ -770,6 +775,7 @@ _sitDown[Working](Config config, Prose prose, Ticket ticket) {
           isReminded = False,
           satAt = Clock.now(),
           filled = 0,
+          longest = _longest(config, place),
           isRelieved = False,
           isGivingWay = False,
           movedAt = Clock.now(),
@@ -836,8 +842,20 @@ _Found _tab[Working, Fail<DeskError>](
       // They may be new, and this session is the next to read them.
       if place == Here { Host.refreshSkills() }
       project = _project(place, machine, view.workspace, ticket)
-      request =
-        Briefing.tab(project, labels, machine, ticket.id, ticket.column, prose, config.model)
+      isGoingOn = Tabs.all(view.workspace)
+        .filter((tab) -> tab.ticket == ticket.id && tab.role == ticket.column)
+        .last()
+        .any((tab) -> tab.isRelieved)
+      request = Briefing.tab(
+        project,
+        labels,
+        machine,
+        ticket.id,
+        ticket.column,
+        prose,
+        config.model,
+        isGoingOn
+      )
       _Told(orRaise(_begun(ticket, place, Desks.open(place, request))))
     }
   }

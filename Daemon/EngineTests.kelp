@@ -22,7 +22,7 @@ Place _work = There("work")
 Machine _own =
   Machine(deskd = Socket("/d.sock"), projects = "/projects", agent = None, cap = 2, keyFile = None)
 
-Agent _kiro = Agent(id = "kiro", model = "opus", effort = "high")
+Agent _kiro = Agent(id = "kiro", model = "opus", effort = "high", full = Some(18))
 
 Config _config = Config(
   board = _url(),
@@ -120,6 +120,11 @@ World _moves(World world, String user, Int ticket, Slug from, Slug to) {
 
 Did _newTab(Int number, Int ticket) {
   Opened(place = Here, tab = "tab${number}", prompt = "Ticket ${ticket}.")
+}
+
+// A fresh session goes on with ticket 1 where a relieved one left it.
+Did _freshTab(Int number) {
+  Opened(place = Here, tab = "tab${number}", prompt = Briefing.goesOn(TicketId(1)))
 }
 
 Did _again(String tab, Slug column) {
@@ -437,7 +442,7 @@ aLongSessionLeavesTheRestToAFreshOne[Test, Async]() {
     [Commented(text = "Progress: half."), Assigned(to = None)]
   )
   fresh = _then(anew, leaves)
-  Test.assertEqual([_newTab(2, 1)], _did(fresh))
+  Test.assertEqual([_freshTab(2)], _did(fresh))
   (_, after) = fresh
   Test.assertEqual(Some("true"), after.labels("tab1").get("hidden"))
   // What comes back later is for the fresh one.
@@ -541,7 +546,7 @@ aSessionThatIsToldAgainHearsNothingOld[Test, Async]() {
 
 aRelievedSessionThatBeginsAgainIsStopped[Test, Async]() {
   handed = _relieved()
-  Test.assertEqual([_newTab(2, 1)], _did(handed))
+  Test.assertEqual([_freshTab(2)], _did(handed))
   // It is left to its last words.
   finishing = _then(_then(handed, (world) -> world.works("tab2", True)), _same)
   Test.assertEqual([], _did(finishing))
@@ -590,7 +595,7 @@ aRelievedSessionThatEndsBeforeLoopLooksIsStoppedAsWell[Test, Async]() {
   handed = _then(long, (world) ->
     _does(world.works("tab1", False), "loop", Samples.waiting(1, Ticket.todo), Assigned(to = None))
   )
-  Test.assertEqual([_newTab(2, 1)], _did(handed))
+  Test.assertEqual([_freshTab(2)], _did(handed))
   woken = _then(handed, (world) -> world.works("tab1", True))
   Test.assertEqual([Interrupted(tab = "tab1")], _did(woken))
 }

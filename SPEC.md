@@ -9,7 +9,7 @@ is all that is remembered; loop and any session can stop at any moment and nothi
    room: what is urgent and repairs of `main`, then checks, then what the owner asked for, then what
    loop's own sessions found; among equals the older. One number says how much room a machine has.
 2. **Keep.** A ticket has one session, in one tab of desk, until that has grown long: at a quarter of
-   what it can keep in mind it is told to finish its piece and to leave the rest, written down on the
+   what it can keep in mind, or sooner where the host says so, it is told to finish its piece and to leave the rest, written down on the
    ticket, to a fresh one. A check has a fresh one, and is brought to its end.
 3. **Tell.** What somebody writes on the ticket reaches its session, also in the middle of its work.
    Taking the ticket away stops it.
@@ -143,12 +143,24 @@ a minute, or its stream ends, Loop opens it again and looks once.
   the next, and must not do so in a circle.
 
 - **A quarter** is where a fresh session costs less than going on, since each step pays for all that the
-  session keeps in mind. Measured in Kiro in December 2026: a step takes 0.5 credits at 10 %, 0.8 at
-  20 %, 1.6 at 45 % and 2.5 at 70 %, and a new session some 15 until it knows the ticket. It is told
+  session keeps in mind. It is told
   once (label `relieved`), and not in its first hour: a long ticket fills a session as it is read. It keeps the ticket until it hands it on, and gets it back no more.
   It is left to end the turn in which it did (label `last-turn`, when that turn began). One that is in a
   later turn while another session has the ticket is stopped, whatever woke it. deskd tells when a tab's
   turn began, so loop hears of the next one also when it follows without a pause.
+
+- **Where each request costs**, an agent has a limit of its own (`agent.full`), and its sessions twenty
+  minutes at least. Measured in Kiro, 126 sessions and 11,000 requests in December 2026: a request costs
+  0.56 credits at first, 0.75 at 10 %, 1.1 at 20 %, 1.4 at 30 % and 1.8 at 40 %, and adds a quarter of a
+  percent. Until its first change a session took 28 requests and 18 credits in the middle. Where a fresh one
+  needs 20 requests to go on, the sum is least at 18 to 21 %; with 12 sooner, and with 28 later. So
+  what it is handed matters more than the limit: it is told to read the ticket's body, the owner's words, what
+  was decided and the last three comments, and not the whole timeline, which was a third of all that
+  sessions read at their start.
+- **Waiting** costs a request for each look. Kiro has no limit on a command that we know of (one ran 47
+  minutes), so there one command waits for the end of a run. After more than five minutes the next request costs about
+  twice, which is less than two looks. Loop takes it for standing still after eight hours there, and
+  not after four, since the command waits for its turn to build as well.
 
 ## Desk
 

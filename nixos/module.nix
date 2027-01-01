@@ -187,6 +187,7 @@ let
                 id = "kiro";
                 model = "claude-opus-5.5";
                 effort = "high";
+                full = 18;
               };
               description = "The agent that machine's sessions run in instead of Claude Code: its id among deskd's agents, and the model and effort each starts with. The machine's Claude usage does not rest them.";
               type = types.nullOr (
@@ -203,6 +204,12 @@ let
                     effort = mkOption {
                       type = types.str;
                       description = "The effort each session starts with (low, medium, high, xhigh, max).";
+                    };
+                    full = mkOption {
+                      default = null;
+                      example = 18;
+                      description = "How full a session's context may get, in percent, before it leaves the rest of its ticket to a fresh one, after twenty minutes at the earliest; null for a quarter and an hour. For an agent whose every request costs by its context.";
+                      type = types.nullOr (types.ints.between 5 90);
                     };
                   };
                 }
