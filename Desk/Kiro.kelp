@@ -9,7 +9,8 @@ import Std.Json (JsonError)
 import Std.String
 
 /// What a shell there runs, which prints the figures in a line. Kiro may still be writing the files when
-/// its turn is over. `None` for another agent, whose sessions tell nothing that we know of.
+/// its turn is over, and in a terminal `jq` colours what it prints unless told not to. `None` for another
+/// agent, whose sessions tell nothing that we know of.
 Option<String> asks(Machine machine, String session) {
   isKiro = machine.agent.any((agent) -> agent.id == "kiro")
   // It stands in a command.
@@ -18,7 +19,7 @@ Option<String> asks(Machine machine, String session) {
   reads = String.join(_reads.words(), " ")
   files = "$HOME/.kiro/sessions/cli/${session}.json"
   if isKiro && isName {
-    Some("sleep 1; exec jq -cn --slurpfile s \"${files}\" --slurpfile l \"${files}l\" '${reads}'")
+    Some("sleep 1; exec jq -cnM --slurpfile s \"${files}\" --slurpfile l \"${files}l\" '${reads}'")
   } else {
     None
   }
