@@ -773,7 +773,8 @@ _takeUp[Working](Config config, Prose prose, Ticket ticket, Place place) {
   crew = State.get()
   if !crew.seats.contains(ticket.id) && !crew.unsure.contains(ticket.id) {
     with view = crew._view(place).forEach()
-    match Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column) {
+    with page = _known(Board.page(ticket.id)).forEach()
+    match Tabs.goingOn(Tabs.all(view.workspace), page, ticket.column) {
       Some(tab) -> _goOn(config, ticket, place, tab),
       None -> if !view.isResting { _sitDown(config, prose, ticket) }
     }
@@ -820,16 +821,21 @@ _sitDown[Working](Config config, Prose prose, Ticket ticket) {
   place = _placeOf(ticket)
   with page = _known(Board.page(ticket.id)).forEach()
   heard = page.last()
-  opened = try(() ->
-    _tab(config, prose, ticket, place, Tabs.labels(config.link, ticket.id, ticket.column, heard))
-  )
+  opened = try(() -> _tab(
+    config,
+    prose,
+    page,
+    ticket,
+    place,
+    Tabs.labels(config.link, ticket.id, ticket.column, heard)
+  ))
   match opened {
     // It hears what is new as any other at work, for which its tab is seen as it is now.
     Ok(_AtWork(tab)) -> {
       _read(place)
       now = State.get().machines
         .get(place)
-        .flatMap((view) -> Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column))
+        .flatMap((view) -> Tabs.goingOn(Tabs.all(view.workspace), page, ticket.column))
       _goOn(config, ticket, place, _stays(place, now.getOr(tab)))
     },
     Ok(_Told(tab)) -> {
@@ -878,13 +884,14 @@ type _Found =
 _Found _tab[Working, Fail<DeskError>](
   Config config,
   Prose prose,
+  Page page,
   Ticket ticket,
   Place place,
   Map<String, String> labels
 ) {
   machine = config.machines.get(place).orFail(Unreached("no such machine"))
   view = State.get().machines.get(place).orFail(Unreached("away"))
-  before = Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column)
+  before = Tabs.goingOn(Tabs.all(view.workspace), page, ticket.column)
   continued = before.flatMap((tab) ->
     if tab.isRelieved {
       _labelTab(place, tab.id, Tabs.givenUp)

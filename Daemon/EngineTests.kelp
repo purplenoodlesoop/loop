@@ -953,3 +953,21 @@ whatASessionCostIsReadWhenItsTurnIsOverAndToldOnceOverTheLimit[Test, Async]() {
   // Nothing was stopped for it.
   Test.assertEqual((Some(Ticket.todo), True), _where(first, 1))
 }
+
+// Loop has set the label that the check is over, and deskd has not told of it yet when the ticket is there
+// again. Or the session that checked is in its last turn still.
+aSecondCheckIsAFreshSessionHoweverSoonItComes[Test, Async]() {
+  // Only the board tells.
+  rung = ((Crew, World) before, World fn(World) change) -> {
+    (crew, world) = before
+    TestWorld.through(_config, (crew, World(...change(world), did = [])), [Rung])
+  }
+  again = (Bool isBusy) -> {
+    checked = _then(_working(), (world) -> _moves(world, "loop", 1, Ticket.todo, Ticket.check))
+    shown = _then(checked, (world) -> world.works("tab1", False).works("tab2", isBusy))
+    back = rung(shown, (world) -> _moves(world, "loop", 1, Ticket.check, Ticket.todo))
+    Test.assertEqual([_again("tab1", Ticket.todo)], _did(back))
+    rung(back, (world) -> _moves(world, "loop", 1, Ticket.todo, Ticket.check))
+  }
+  Test.assertEqual([[_newTab(3, 1)], [_newTab(3, 1)]], [True, False].map(again).map(_did))
+}

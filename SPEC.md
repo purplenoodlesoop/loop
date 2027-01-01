@@ -125,6 +125,9 @@ a minute, or its stream ends, Loop opens it again and looks once.
   tab is looked for by its labels. One that works has the ticket, or is stopped when somebody took the
   ticket away; one that is idle is told again. Where there is none, it may still come for two minutes,
   and only then another is opened. A refusal is an answer: the tab is gone, and the ticket gets a new one.
+- **A check is over** when its ticket has gone elsewhere than to You or Waiting since it sat down, by the
+  ticket's events. The next check is a fresh session, also when the label that hides the tab of the one before
+  is not seen yet.
 - **What waits in a queue.** What is said to a tab may be read only when its turn ends, and a queue
   outlives the session's hold on its ticket. So when a ticket leaves a session, in whatever way, loop takes
   out of the tab's queue what it said about that ticket, before another session opens. It knows its own

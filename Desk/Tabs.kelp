@@ -1,7 +1,7 @@
 /// The tabs that Loop opened for its tickets, by the labels that it gave them. Desk reads `source`,
 /// `ticket`, `role`, `link` and `hidden`. The others are Loop's own notes.
 
-import Core.Event (EventId)
+import Core.Event (Deed, EventId, Page)
 import Core.Seats (Sight, TabId)
 import Core.Ticket (Slug, Ticket, TicketId)
 import Desk.V1.Workspace (Activity, Tab, WorkspaceSnapshot)
@@ -92,6 +92,22 @@ Option<SeatTab> of(Array<SeatTab> tabs, TicketId ticket, Slug column) {
       !(column == Ticket.check && tab.isHidden)
     )
     .last()
+}
+
+/// The same, by what happened to the ticket. Its events tell that a check is over when the label that hides
+/// its tab is not seen yet.
+Option<SeatTab> goingOn(Array<SeatTab> tabs, Page page, Slug column) {
+  of(tabs.filter((tab) -> !tab._isCheckOver(page)), page.ticket.id, column)
+}
+
+// Whether the ticket went elsewhere than to rest since this one, a check, sat down with it.
+Bool _isCheckOver(SeatTab tab, Page page) {
+  rests = [Ticket.you, Ticket.waiting, Ticket.check].map(Some)
+  isOver = (EventId heard) -> page.events.any((event) -> match event.deed {
+    Moved(to, ...) -> event.id > heard && !rests.contains(to),
+    else -> False
+  })
+  tab.role == Ticket.check && tab.heard.any(isOver)
 }
 
 Sight sight(Array<SeatTab> tabs, TabId id) {
