@@ -6,7 +6,7 @@ import Core.Event (Deed, Event, EventId, Page)
 import Core.Samples
 import Core.Seats (Manner, Place, Queued, TabId)
 import Core.Ticket (Ticket, TicketId)
-import Daemon.Board (Board, BoardError, Holder)
+import Daemon.Board (Board, BoardError, Change, Holder)
 import Daemon.Config (Config)
 import Daemon.Engine (Crew, Input)
 import Daemon.Host (Host)
@@ -32,6 +32,7 @@ type Did =
 
 type World(
   Array<Page> board,
+  Array<TicketId> hidden,
   /// One that is not here does not answer.
   Map<Place, WorkspaceSnapshot> desks,
   /// What the tabs that were ever at work are at, and how many turns there were.
@@ -67,31 +68,39 @@ a _onBoard[State<World>, r](a fn[Board, State<World>, r]() action) {
       Some(found) -> Ok(found),
       None -> Err(Board.Declined(status = 404, said = "no such ticket"))
     },
-    Board.change(ticket, change) -> {
-      isThere = State.get()
-        .page(ticket.id)
-        .any((found) ->
-          found.ticket.column == ticket.column && found.ticket.holder == ticket.holder
-        )
-      if isThere {
-        column = change.to.getOr(ticket.column)
-        (holder, to) = match change.holder {
-          Loop -> (Some(Samples.loop.id), Some(Samples.loop.name)),
-          Nobody -> (None, None)
-        }
-        moves = if column == ticket.column { [] } else { [Samples.moved(ticket.column, column)] }
-        assigns = if holder == ticket.holder { [] } else { [Assigned(to)] }
-        says = if change.comment == "" { [] } else { [Commented(text = change.comment)] }
-        State.update((world) -> world.happens(
-          Samples.loop.name,
-          Ticket(...ticket, column, holder),
-          moves ++ assigns ++ says
-        ))
-        Ok(())
-      } else {
-        Err(Board.Declined(status = 409, said = "it is not where it was"))
-      }
+    Board.scoped(_, _, ticket) -> if State.get().hidden.contains(ticket.id) {
+      Err(Board.Declined(status = 404, said = "no such ticket"))
+    } else {
+      try(() -> State.get().page(ticket.id).orFail(Board.Declined(status = 404, said = "gone")))
+    },
+    Board.guarded(_, _, page, change) -> if State.get().page(page.ticket.id) == Some(page) {
+      _change(page.ticket, change)
+    } else {
+      Err(Board.Declined(status = 409, said = "changed"))
+    },
+    Board.change(ticket, change) -> _change(ticket, change)
+  }
+}
+
+Result<BoardError, ()> _change[State<World>](Ticket ticket, Change change) {
+  isThere = State.get()
+    .page(ticket.id)
+    .any((found) -> found.ticket.column == ticket.column && found.ticket.holder == ticket.holder)
+  if isThere {
+    column = change.to.getOr(ticket.column)
+    (holder, to) = match change.holder {
+      Loop -> (Some(Samples.loop.id), Some(Samples.loop.name)),
+      Nobody -> (None, None)
     }
+    moves = if column == ticket.column { [] } else { [Samples.moved(ticket.column, column)] }
+    assigns = if holder == ticket.holder { [] } else { [Assigned(to)] }
+    says = if change.comment == "" { [] } else { [Commented(text = change.comment)] }
+    State.update((world) ->
+      world.happens(Samples.loop.name, Ticket(...ticket, column, holder), moves ++ assigns ++ says)
+    )
+    Ok(())
+  } else {
+    Err(Board.Declined(status = 409, said = "it is not where it was"))
   }
 }
 

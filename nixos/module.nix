@@ -56,6 +56,7 @@ let
             LOOP_MODEL = cfg.model;
             LOOP_CAP = toString cfg.cap;
             LOOP_DESKD = cfg.deskd.socket;
+            LOOP_SCOPES = builtins.toJSON cfg.scopes;
             LOOP_MACHINES = builtins.toJSON cfg.machines;
             LOOP_REST_PERCENT = toString cfg.deskd.restPercent;
           }
@@ -152,6 +153,34 @@ let
         default = 70;
         description = "A machine whose deskd reports a usage window at this percent of its limit gets nothing new.";
       };
+    };
+
+    scopes = mkOption {
+      default = { };
+      description = "Restricted board access by machine. Listed projects route there even without a host file.";
+      type = types.attrsOf (
+        types.submodule {
+          options = {
+            keyFile = mkOption {
+              type = types.str;
+              description = "Path to the worker's board key, read for each access check.";
+            };
+            projects = mkOption {
+              type = types.listOf types.str;
+              description = "The host's explicit list of projects for this machine.";
+            };
+            reporter = mkOption {
+              type = types.str;
+              description = "The agent allowed to report a wait solely for board access.";
+            };
+            legacyDigest = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "Optional SHA-256 of a previous exact access-only comment template.";
+            };
+          };
+        }
+      );
     };
 
     machines = mkOption {

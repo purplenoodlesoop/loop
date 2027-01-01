@@ -18,6 +18,7 @@ import Lib.Http (
 import Lib.Url (Url)
 import Std.Bytes
 import Std.Chan (Chan)
+import Std.File
 import Std.Json (FromJson)
 import Std.Task
 import Std.Time (Duration)
@@ -40,6 +41,9 @@ effect Board {
   /// In the board's order.
   Result<BoardError, Array<Ticket>> tickets(Slug column),
   Result<BoardError, Page> page(TicketId ticket),
+  /// Never infer deletion from a refusal made to a worker.
+  Result<BoardError, Page> scoped(String keyFile, User me, Ticket ticket),
+  Result<BoardError, ()> guarded(String keyFile, User me, Page page, Change change),
   /// Changes the ticket if it still is in the column, and with the holder, that are given here. The
   /// board compares the column, and the stay in it if it can; the holder is read just before.
   Result<BoardError, ()> change(Ticket ticket, Change change)
@@ -67,14 +71,43 @@ type _Patch(
 )
 
 /// Asks the board.
-a run[Http, r](Access access, a fn[Board, r]() action) {
+a run[Go, Http, r](Access access, a fn[Board, r]() action) {
   match action() {
     Board.me() -> try(() -> access._ask(["me"])),
     Board.tickets(Slug(column)) ->
       try(() -> access._askUrl(access._url(["tickets"]).asking(_Query(limit = 500, column)))),
     Board.page(ticket) -> try(() -> access._page(ticket)),
+    Board.scoped(file, me, ticket) -> try(() -> access._worker(file, me)._page(ticket.id)),
+    Board.guarded(file, me, page, change) ->
+      try(() -> access._worker(file, me)._guarded(page, change)),
     Board.change(ticket, change) -> try(() -> access._change(ticket, change))
   }
+}
+
+Access _worker[Go, Http, Fail<BoardError>](Access access, String file, User me) {
+  key = try(() -> File.read(file)).toOption().orFail(Unreadable("worker key unavailable"))
+  worker = Access(...access, key = secret(key.trim()))
+  User user = worker._ask(["me"])
+  if user != me { fail(Unreadable("worker key has a different user")) }
+  worker
+}
+
+type _Support(Int guard as "ticket_last_guard")
+
+_guarded[Http, Fail<BoardError>](Access access, Page page, Change change) {
+  _Support support = access._ask(["capabilities"])
+  if support.guard != 1 { fail(Unreadable("board lacks an event guard")) }
+  ticket = page.ticket
+  patch = (
+    if_column = ticket.column,
+    if_entry = page.entry(),
+    if_last = page.last(),
+    column = change.to.getOr(ticket.column),
+    assignee = if change.holder == Loop { Some("me") } else { None },
+    comment = change.comment
+  )
+  url = access._url(["tickets", ticket.id.format()])
+  mapError(_errorOf, () -> access._as(Http.request(Patch, url, Http.json(patch))).tell(_patience))
 }
 
 Page _page[Http, Fail<BoardError>](Access access, TicketId ticket) {

@@ -106,3 +106,32 @@ theOwnerForbidsWaitingInALine[Test]() {
     ["Do it.\nNo waiting", " no waiting. ", "No waiting for Bo", ""].map(Return.mayRest)
   )
 }
+
+onlyTheReportingAgentsExactAccessWaitCanReturn[Test]() {
+  ticket = Samples.waiting(1, Ticket.waiting)
+  move = Samples.moved(Ticket.todo, Ticket.waiting)
+  note = Commented(text = "Waits for board access: web")
+  held = Samples.page(ticket, [("helper", move), ("helper", note)])
+  accepts = (Page page) -> Return.forAccess(page, "helper", None)
+  legacy =
+    Samples.page(ticket, [("helper", move), ("helper", Commented(text = "Access only for web."))])
+  digest = Some("3dbc79ad2c2ccdc45b36ea679b178f7fef9ab939cbbddca96d71c4e13d8ad405")
+  Test.assertEqual(True, Return.forAccess(legacy, "helper", digest))
+  Test.assertEqual(False, accepts(legacy))
+  Test.assertEqual(True, accepts(held))
+  Test.assertEqual(False, Return.forAccess(held, "other", None))
+  [
+    Page(...held, body = "Waits on: #4"),
+    Page(...held, body = "Waits until: unknown"),
+    Page(...held, ticket = Samples.held(1, Ticket.waiting)),
+    Samples.page(ticket, [("ada", move), ("helper", note)]),
+    Samples.page(ticket, [("helper", move), ("ada", note)]),
+    Samples.page(ticket, [("helper", move), ("helper", note), ("ada", Commented(text = "Stop"))]),
+    Samples.page(ticket, [("helper", move), ("helper", note), ("helper", Edited(what = "body"))]),
+    Samples.page(ticket, [("helper", move), ("helper", Commented(text = "404"))]),
+    Samples.page(
+      ticket,
+      [("helper", move), ("helper", Commented(text = "Waits for board access: other"))]
+    )
+  ].forEach((page) -> Test.assertEqual(False, accepts(page)))
+}
