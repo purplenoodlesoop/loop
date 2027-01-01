@@ -72,7 +72,8 @@ Bool isOfLoop(String text, TicketId ticket) {
     Seats.newsOf(ticket),
     // These change now and then, and one from before may wait still.
     "The ticket is still yours",
-    "This session has grown long"
+    "This session has grown long",
+    "Work of the owner's waits for a seat"
   ].any((start) -> text.startsWith(start))
 }
 
@@ -82,9 +83,10 @@ whatLoopSaysIsKnownAsItsOwn[Test]() {
     again(TicketId(7), Ticket.todo),
     "New on ticket 7:\n\nada wrote: Yes.",
     Seats.reminder,
-    Seats.relief
+    Seats.relief,
+    Seats.way
   ]
-  Test.assertEqual([True, True, True, True], said.map(own))
+  Test.assertEqual([True, True, True, True, True], said.map(own))
   others =
     ["Ticket 7 is odd.", "New on ticket 71:\n\nada wrote: Yes.", again(TicketId(8), Ticket.todo)]
   Test.assertEqual([False, False, False], others.map(own))

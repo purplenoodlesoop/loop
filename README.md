@@ -20,8 +20,8 @@ ticket, and how to do it is the model's business.
 
 ## What it does
 
-1. **Seats.** A ticket in Todo that nobody holds gets a session, as long as its machine has room. The
-   topmost comes first.
+1. **Seats.** A ticket in Todo that nobody holds gets a session, as long as its machine has room. Urgent
+   work comes first, then checks, then yours, then what loop found by itself.
 2. **Keeps.** A ticket has one session for its life. Its result can be checked by a fresh one.
 3. **Tells.** What you write on a ticket reaches its session. Take the ticket away, and the session stops.
 4. **Gives back.** Answer a question in You, and the ticket returns to its session. One that waits for
@@ -29,6 +29,7 @@ ticket, and how to do it is the model's business.
 5. **Lets go.** A session that stops without finishing is reminded once, then the ticket is free for a new
    one. When two give up, the ticket comes to you.
 6. **Rests.** A machine that is away, or nearly out of its plan, gets nothing new.
+7. **Gives way.** What loop found by itself hands its seat over while work of yours waits for one.
 
 That is all of it. The board is the only memory, so loop and every session can be restarted at any moment.
 

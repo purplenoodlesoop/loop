@@ -21,6 +21,8 @@ type Config(
   Option<String> skills,
   /// The folder of the projects' clones here.
   String projects,
+  /// The file in which Loop says what waits for a seat.
+  Option<String> queue,
   /// The model of the sessions in Claude Code.
   String model,
   Map<Place, Machine> machines,
@@ -54,6 +56,7 @@ Config read[Go, Fail<ConfigError>]() {
     prose = _text("LOOP_PROSE"),
     skills = Process.variable("LOOP_SKILLS"),
     projects,
+    queue = Process.variable("LOOP_QUEUE"),
     model = _text("LOOP_MODEL"),
     machines = mapError(
       (Machines.Unread error) -> Unread(variable = "LOOP_MACHINES", why = error.errorMessage()),

@@ -1,9 +1,12 @@
-/// What the host says of a project, in a file beside its clone, and the skills of its sessions.
+/// What the host says of a project, in a file beside its clone, the skills of its sessions, and what Loop
+/// says to the host's other programs.
 
+import Core.Seats (Queued)
 import Core.Ticket (Project)
 import Daemon.Journal (Journal)
 import Lib.Command (Commands)
 import Std.File
+import Std.Json
 import Std.Task
 import Std.Time
 
@@ -11,17 +14,25 @@ effect Host {
   /// The machine that the project runs on: `<project>.machine`.
   Option<String> machineOf(Project project),
   /// Brings the clone of the skills, when the host has one, to what its remote has now.
-  refreshSkills()
+  refreshSkills(),
+  /// Says what waits for a seat, in place of what was said before.
+  tellQueue(Array<Queued> queue)
 }
 
-/// `projects` is the folder of the clones, and `skills` the clone of the skills.
+/// `projects` is the folder of the clones, `skills` the clone of the skills, and `queue` the file of what
+/// waits.
 a run[Go, Async, Commands, Journal, r](
   String projects,
   Option<String> skills,
+  Option<String> queue,
   a fn[Host, Journal, r]() action
 ) {
   match action() {
     Host.refreshSkills() -> skills.forEach(_refresh),
+    Host.tellQueue(queued) -> queue.forEach((file) -> {
+      written = try(() -> File.replace(file, Json.encode(queued)))
+      _ = Journal.tried(written, "queue", File.errorMessage)
+    }),
     Host.machineOf(Project(name)) -> try(() -> File.read("${projects}/${name}.machine")).toOption()
   }
 }

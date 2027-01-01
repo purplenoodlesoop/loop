@@ -17,6 +17,8 @@ type SeatTab(
   Bool isGivenUp,
   /// Told to leave the rest to a fresh one, so it gets its ticket no more once that is out of its hands.
   Bool isRelieved,
+  /// Told to give its seat to the owner's work.
+  Bool isGivingWay,
   /// The turn in which it was when its ticket left it, after it was relieved: its last.
   Option<String> lastTurn,
   /// Out of desk's sidebar.
@@ -44,6 +46,7 @@ Option<SeatTab> _seatTab(Tab tab) {
         role = Slug(label("role").getOr("")),
         isGivenUp = label("continue") == Some("no"),
         isRelieved = label("relieved") == Some("true"),
+        isGivingWay = label("gives-way") == Some("true"),
         lastTurn = label("last-turn"),
         isHidden = label("hidden") == Some("true"),
         isBusy = tab.activity == ActivityWorking || tab.activity == ActivityWaiting,
@@ -99,6 +102,7 @@ Map<String, String> labels(String board, TicketId ticket, Slug column, EventId h
     ("link", "${board.stripSuffix("/").getOr(board)}/#${number}"),
     ("hidden", "")
   ]) ++
+    stays ++
     hasHeard(heard)
 }
 
@@ -110,6 +114,11 @@ Map<String, String> hasHeard(EventId id) {
 Map<String, String> givenUp = Map.fromArray([("continue", "no"), ("hidden", "true")])
 
 Map<String, String> relieved = Map.fromArray([("relieved", "true")])
+
+Map<String, String> givesWay = Map.fromArray([("gives-way", "true")])
+
+/// It has its ticket anew.
+Map<String, String> stays = Map.fromArray([("gives-way", "")])
 
 /// `None` for one that was between two turns.
 Map<String, String> finishes(Option<String> turn) {

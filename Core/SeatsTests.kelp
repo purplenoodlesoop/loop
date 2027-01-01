@@ -1,4 +1,5 @@
 import Core.Event (Deed, EventId, Page)
+import Core.Origin
 import Core.Samples
 import Core.Seats (Manner, Place, Seat, Sight, Step, TabId)
 import Core.Ticket (Ticket, TicketId)
@@ -14,6 +15,7 @@ Seat _seat = Seat(
   satAt = Samples.morning,
   filled = 24,
   isRelieved = False,
+  isGivingWay = False,
   movedAt = Samples.morning,
   heard = EventId(1)
 )
@@ -141,18 +143,42 @@ nothingIsDecidedOfASessionWhoseMachineIsAway[Test]() {
   )
 }
 
-urgentOnesGoFirstAndEachMachineHasItsRoom[Test]() {
+whatIsNearlyDoneGoesBeforeWhatIsNewAndTheOwnersBeforeWhatWasFound[Test]() {
+  (todo, check) =
+    ((Int id) -> Samples.waiting(id, Ticket.todo), (Int id) -> Samples.waiting(id, Ticket.check))
+  tickets =
+    [todo(1), todo(6), todo(5), check(7), check(2), check(8), Samples.urgent(todo(9)), todo(10)]
+  found = [1, 2].map((id) -> (TicketId(id), Origin.Found))
+  origins = Map.fromArray(found ++ [(TicketId(10), Origin.Pressing)])
+  ordered = Seats.ordered(tickets.map((ticket) -> (ticket, Here)), origins)
+  Test.assertEqual([9, 10, 7, 8, 2, 5, 6, 1].map(TicketId), ordered.map(((one, _)) -> one.id))
+}
+
+eachMachineHasItsRoom[Test]() {
   todo = (Int id) -> Samples.waiting(id, Ticket.todo)
   work = There("work")
-  tickets = [
-    (todo(1), Here),
-    (todo(2), Here),
-    (Samples.urgent(todo(3)), Here),
-    (todo(4), work),
-    (todo(5), There("away"))
-  ]
+  tickets = [(todo(1), Here), (todo(2), Here), (todo(4), work), (todo(5), There("away"))]
   seated = (Int here) ->
     Seats.seated(tickets, Map.fromArray([(Here, here), (work, 1)])).map((one) -> one.id)
-  Test.assertEqual([TicketId(3), TicketId(1), TicketId(4)], seated(2))
+  Test.assertEqual([TicketId(1), TicketId(4)], seated(1))
   Test.assertEqual([TicketId(4)], seated(0))
+}
+
+asManyGiveWayAsAreWanted[Test]() {
+  since = (Int minute) -> Seat(..._seat, satAt = Samples.after(minute))
+  asked = (Array<Seat> seats, Int wanted) -> {
+    found = seats.indexed().map(((index, seat)) -> (TicketId(index), seat))
+    Seats.givingWay(found, wanted).map(((ticket, _)) -> ticket)
+  }
+  seats = [since(20), since(10), Seat(...since(0), column = Ticket.check)]
+  Test.assertEqual(
+    [[], [TicketId(1)], [TicketId(1), TicketId(0)]],
+    [0, 1, 5].map((wanted) -> asked(seats, wanted))
+  )
+  // One that leaves already is enough for one.
+  leaving = [Seat(...since(0), isGivingWay = True), Seat(...since(0), isRelieved = True)]
+  Test.assertEqual(
+    [[], [TicketId(1)]],
+    [asked(leaving ++ seats, 2), asked([since(5), since(0)] ++ leaving, 3)]
+  )
 }

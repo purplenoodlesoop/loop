@@ -6,8 +6,8 @@ is all that is remembered; loop and any session can stop at any moment and nothi
 ## What the program does
 
 1. **Seat.** An unassigned ticket in a column that is worked on gets a session, if its machine has
-   room: urgent ones first on a board that has priorities, then in the board's order. One number says
-   how much room a machine has.
+   room: what is urgent and repairs of `main`, then checks, then what the owner asked for, then what
+   loop's own sessions found; among equals the older. One number says how much room a machine has.
 2. **Keep.** A ticket has one session, in one tab of desk, until that has grown long: at a quarter of
    what it can keep in mind it is told to finish its piece and to leave the rest, written down on the
    ticket, to a fresh one. A check has a fresh one, and is brought to its end.
@@ -23,9 +23,10 @@ is all that is remembered; loop and any session can stop at any moment and nothi
    the ticket is free for a new one. When two sessions in a row let it go and left no progress, it goes
    to You, with what was last said of it and the question whether to go on.
 6. **Rest.** A machine that cannot be reached, or whose plan is nearly used up, gets nothing new.
+7. **Give way.** While the owner's work waits for a seat, a session on what loop found by itself is asked
+   for its own. It hands its ticket over when nothing is lost by it, and the ticket comes back when there is room.
 
-It never reads what a ticket or a comment means, only two marks, `Progress:` and `For the session:`,
-and it refuses nothing that a session writes.
+It never reads what a ticket or a comment means, only the marks that this page names, and it refuses nothing that a session writes.
 
 ## The board
 
@@ -41,7 +42,9 @@ The board makes the slug from the name, so the names are these. Sessions sit in 
 A ticket in Waiting has a line in its body, `Waits on: #12, #34` or `Waits until: 2026-12-24T18:30Z`,
 and goes back to the column that it came from, as one in You does: Todo when there is none. All its
 lines have to have come; a deleted ticket holds nothing up; one without a line stays until somebody
-moves it. With the line `No waiting` in its body, which is the owner's to write, it goes back at once.
+moves it. What loop asked for its seat has the line `Waits for room`, and goes back when it has rested for
+half an hour and its machine has a seat that nobody waits for, or at once when it is the owner's by then.
+With the line `No waiting` in its body, which is the owner's to write, it goes back at once.
 
 ## What a session is told
 
@@ -56,8 +59,14 @@ those outcomes with the request and tries them before reading the author's tests
 reasoning. After two returns the checker says how the owner's words and the project's rules settle it;
 the owner is asked only what those do not answer, and at a fifth return. Subagents may read and review only.
 
+`Waits until:` is for a time that is known to matter: a market's opening, a date that somebody gave. When
+something outside is broken and nobody knows until when, the work goes on to Check, with what could not be
+seen and why it does or does not matter to this change. Only when the change could break the step that
+nobody can see does it wait, and then the line says for what, beside the time at which it looks again, an
+hour away at most. The checker lands what such a step cannot touch.
+
 A large goal with independent parts stays on one coordinating ticket. Each part gets
-its own ticket, boundaries and outcome. The coordinator waits for the parts with
+its own ticket, boundaries and outcome, and the line `Part of: #11`, by which loop knows whose it is. The coordinator waits for the parts with
 `Waits on: #12, #13`, integrates them and sends the whole result to Check.
 These are instructions to sessions. The scheduler does not interpret the work.
 
@@ -87,9 +96,26 @@ a minute, or its stream ends, Loop opens it again and looks once.
   column, for a board that compares it. agentboard as it is published does not, so there a ticket that
   left and came back in that same moment counts as one that stayed.
 - **Priority** is a field of the ticket, `priority`, where `urgent` goes first. agentboard as it is
-  published has none, and then the order of the column is all there is.
+  published has none.
+- **Whose work it is** (`Core/Origin`). Loop found a ticket by itself when loop's user made it and nothing
+  of the owner's is in it: nothing that a human did, and neither in its body nor in a comment the words
+  that an assistant passes on, which begin `**<name>**, through <assistant>:`. No find is what is urgent, what
+  has a line `Repairs main:`, what a ticket that is no find waits for, and what is `Part of:` one that is no
+  find or not open. When in doubt it is the owner's. The pages are read for it only when a machine has
+  fewer seats than tickets that wait.
+- **Giving way.** As many finds are asked as tickets of the owner's wait for that machine, less those that
+  leave already; the one that sits longest first, each once (label `gives-way`), and none in its first half
+  hour or in a check. Loop stops nobody for it: the session ends what runs, writes down where it stands and
+  hands over, or finishes when little is left. So half an hour lies at least between any two turns of it.
+- **What only waits for a build** keeps its seat. The queue for a machine's build slot is the machine's own,
+  loop does not hear of it, and cannot know which ticket needs the slot: seats given beyond `cap` would
+  only make the queue longer. `cap` is the number for that.
+- **What waits for a seat** is in the file `queue.json` in loop's folder, written anew when it changes, so
+  that another program of the host can follow it: for each ticket the `machine` (`null` for loop's own), the
+  tickets `before` it, those `seated` there, and the `hold`: `AllTaken`, `AtRest` or `NotThere`. The board
+  does not say this, and a comment for each change would be noise there.
 - **Room** counts the tickets in Todo and Check that `loop` holds, by the machine of their main
-  project. Check goes before Todo, after what is urgent.
+  project. Check goes before Todo, since it is short and ends what is nearly done.
 - **A restart.** Tickets that loop holds are found again by the labels of their tabs. A tab that works
   is left alone, one that is idle is told to go on, and as long as the machine is away nothing is
   decided. The label `heard` says how far the session knows the ticket's events.
