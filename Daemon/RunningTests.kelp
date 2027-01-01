@@ -125,6 +125,7 @@ Config _config(String folder, Access access) {
     prose = "",
     skills = None,
     projects,
+    queue = None,
     model = "opus",
     machines = Map.fromArray([(Here, here)]),
     restAt = 70.0

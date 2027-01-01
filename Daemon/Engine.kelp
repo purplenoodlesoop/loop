@@ -2,8 +2,9 @@
 /// board and at the machines' tabs, and does what follows from them.
 
 import Core.Event (Page)
+import Core.Origin (Origin)
 import Core.Return
-import Core.Seats (Manner, Place, Seat, Sight, Step, TabId)
+import Core.Seats (Hold, Manner, Place, Queued, Seat, Sight, Step, TabId)
 import Core.Ticket (Slug, Ticket, TicketId, User)
 import Daemon.Board (Board, BoardError, Change, Holder)
 import Daemon.Config (Config)
@@ -46,6 +47,8 @@ type Crew(
   Map<TabId, String> woken,
   /// Tickets whose project names a machine that the host does not have, which is told once.
   Array<TicketId> nowhere,
+  /// What Loop said last of what waits for a seat. `None` after a start of its own.
+  Option<Array<Queued>> queue,
   /// When Loop last looked. What was due by then is done.
   Instant lookedAt,
   /// When the time comes that a ticket in Waiting waits for, or that an unsure one is asked for again.
@@ -64,6 +67,7 @@ Crew empty = Crew(
   unsure = Empty.empty(),
   woken = Empty.empty(),
   nowhere = [],
+  queue = None,
   lookedAt = Time.fromUnix(0),
   returns = [],
   failures = 0,
@@ -293,14 +297,30 @@ _lookOnce[Working](Config config, Prose prose) {
     worked = Board.tickets(Ticket.check).orRaise() ++ Board.tickets(Ticket.todo).orRaise()
   ))
   with board = _known(read).forEach()
-  board.resting.forEach(_giveBack)
+  placed = _placed(config, board.worked)
+  resting = board.resting.filterMap((ticket) -> _known(Board.page(ticket.id)))
+  origins = Origin.origins(board.me, resting)
+  room = _room(config, board.me, placed)
+  resting.forEach((page) -> {
+    place = _placeOf(page.ticket)
+    waiting = placed.count(((ticket, at)) -> ticket.holder == None && at == place)
+    _giveBack(
+      page,
+      Return.Rest(
+        since = page.ticket.updatedAt,
+        isWorkRunning = State.get().seats.length() > 0,
+        isFound = Origin.of(origins, page.ticket) == Found,
+        isRoom = room.get(place).getOr(0) > waiting
+      )
+    )
+  })
   State.get().unread.forEach(_read)
   State.get().unsure
     .values()
     .forEach((asked) -> _settle(config, prose, board.me, board.worked, asked))
   State.get().seats.toArray().forEach(((ticket, seat)) -> _attend(board.me, ticket, seat))
   _release(board.me, board.worked)
-  _seat(config, prose, board.me, board.worked)
+  _seat(config, prose, board.me, placed, resting)
   _tidy(board.worked ++ board.resting)
 }
 
@@ -326,9 +346,8 @@ Bool _changes[Board, Journal, State<Crew>](Ticket ticket, Change change) {
   _tried(Board.change(ticket, change), "board", why) != None
 }
 
-_giveBack[Board, Journal, Clock, State<Crew>](Ticket ticket) {
-  with page = _known(Board.page(ticket.id)).forEach()
-  rest = Return.Rest(since = page.ticket.updatedAt, isWorkRunning = State.get().seats.length() > 0)
+_giveBack[Board, Journal, Clock, State<Crew>](Page page, Return.Rest rest) {
+  ticket = page.ticket
   waits = Return.waits(page.body)
   isDue = if ticket.column == Ticket.you {
     Return.isAnswered(page)
@@ -337,7 +356,7 @@ _giveBack[Board, Journal, Clock, State<Crew>](Ticket ticket) {
   }
   if isDue {
     to = Return.column(page)
-    if _changes(page.ticket, Change(to = Some(to), holder = Nobody, comment = "")) {
+    if _changes(ticket, Change(to = Some(to), holder = Nobody, comment = "")) {
       Slug(name) = to
       Journal.write("back", "#${ticket.id.format()} to ${name}")
     }
@@ -524,7 +543,7 @@ _settle[Working](Config config, Prose prose, User me, Array<Ticket> worked, Aske
   match (Tabs.of(tabs, id, asked.ticket.column), held) {
     (Some(tab), _) if tab.isBusy -> {
       _forget(id)
-      _goOn(asked.ticket, asked.place, tab)
+      _goOn(asked.ticket, asked.place, _stays(asked.place, tab))
     },
     // It heard nothing yet, and at worst hears it twice.
     (Some(_), Some(ticket)) -> {
@@ -546,32 +565,114 @@ _forget[State<Crew>](TicketId ticket) {
   State.update((crew) -> Crew(...crew, unsure = crew.unsure.remove(ticket)))
 }
 
-_seat[Working](Config config, Prose prose, User me, Array<Ticket> worked) {
-  placed = _placed(config, worked)
+// How many more each machine takes, without those that get nothing new.
+Map<Place, Int> _room[State<Crew>](Config config, User me, Array<(Ticket, Place)> placed) {
+  crew = State.get()
+  Map.fromArray(
+    config.machines
+      .toArray()
+      .filterMap(((place, machine)) -> {
+        takes = crew._view(place).any((view) -> !view.isResting)
+        held = placed.count(((ticket, at)) -> at == place && ticket.isHeldBy(me))
+        if takes { Some((place, machine.cap - held)) } else { None }
+      })
+  )
+}
+
+_seat[Working](
+  Config config,
+  Prose prose,
+  User me,
+  Array<(Ticket, Place)> placed,
+  Array<Page> resting
+) {
   held = placed.filter(((ticket, _)) -> ticket.isHeldBy(me))
   held.forEach(((ticket, place)) -> _takeUp(config, prose, ticket, place))
   crew = State.get()
-  taking = crew.machines.filter((place, view) -> !view.isResting && !crew.unread.contains(place))
-  room = Map.fromArray(
-    config.machines
-      .toArray()
-      .filterMap(((place, machine)) ->
-        if taking.contains(place) {
-          Some((place, machine.cap - held.count(((_, at)) -> at == place)))
-        } else {
-          None
-        }
-      )
-  )
+  room = _room(config, me, placed)
   waiting =
     placed.filter(((ticket, _)) -> ticket.holder == None && !crew.unsure.contains(ticket.id))
-  Seats.seated(waiting, room).forEach((ticket) -> {
+  // Whose work each is matters only where not all can sit down, and the pages are read for it.
+  isScarce =
+    waiting.any(((_, place)) -> waiting.count(((_, at)) -> at == place) > room.get(place).getOr(0))
+  origins = if isScarce {
+    pages = placed.filterMap(((ticket, _)) -> _known(Board.page(ticket.id)))
+    Origin.origins(me, pages ++ resting)
+  } else {
+    Empty.empty()
+  }
+  ordered = Seats.ordered(waiting, origins)
+  chosen = Seats.seated(ordered, room)
+  chosen.forEach((ticket) -> {
     // The one before may have found that the machine does not answer.
     answers = !State.get().unread.contains(_placeOf(ticket))
     if answers && _changes(ticket, Change(to = None, holder = Loop, comment = "")) {
       _sitDown(config, prose, Ticket(...ticket, holder = Some(me.id)))
     }
   })
+  left = ordered.filter(((ticket, _)) -> !chosen.contains(ticket))
+  now = ordered.filter(((ticket, _)) -> chosen.contains(ticket))
+  room
+    .toArray()
+    .forEach(((place, _)) -> {
+      at = (Array<(Ticket, Place)> tickets, Bool isFound) -> tickets.filter(((ticket, its)) ->
+        its == place && (Origin.of(origins, ticket) == Found) == isFound
+      )
+      _makeRoom(at(held, True), at(left, False).length())
+    })
+  _tellQueue(left, held ++ now, room)
+}
+
+// Asks those with what Loop's own sessions found for their seats, for as many of the owner's as wait.
+_makeRoom[Working](Array<(Ticket, Place)> found, Int wanted) {
+  crew = State.get()
+  seats =
+    found.filterMap(((ticket, _)) -> crew.seats.get(ticket.id).map((seat) -> (ticket.id, seat)))
+  Seats.givingWay(seats, wanted).forEach(((ticket, seat)) -> {
+    from = seat.satAt.add(Return.spell)
+    sight = crew._sight(seat)
+    if from > Clock.now() {
+      State.update((now) -> Crew(...now, returns = now.returns ++ [from]))
+    } else if (sight == Busy || sight == Idle) &&
+      _isAsked(seat, "say", Desks.say(seat.place, seat.tab, IntoTheTurn, Seats.way)) {
+      _keep(ticket, Seat(...seat, isGivingWay = True))
+      _label(seat, Tabs.givesWay)
+      Journal.write("way", "#${ticket.format()}")
+    }
+  })
+}
+
+// Says to the host what waits for a seat, when it is not what was said last.
+_tellQueue[Host, State<Crew>](
+  Array<(Ticket, Place)> left,
+  Array<(Ticket, Place)> held,
+  Map<Place, Int> room
+) {
+  crew = State.get()
+  idsAt = (Array<(Ticket, Place)> tickets, Place place) ->
+    tickets.filter(((_, at)) -> at == place).map(((ticket, _)) -> ticket.id)
+  queue = left
+    .indexed()
+    .map(((index, (ticket, place))) -> Queued(
+      ticket = ticket.id,
+      machine = match place {
+        Here -> None,
+        There(name) -> Some(name)
+      },
+      hold = if room.contains(place) {
+        AllTaken
+      } else if crew._view(place) != None {
+        AtRest
+      } else {
+        NotThere
+      },
+      before = idsAt(left.slice(0, index), place),
+      seated = idsAt(held, place).sort((id) -> id)
+    ))
+  if crew.queue != Some(queue) {
+    Host.tellQueue(queue)
+    State.update((now) -> Crew(...now, queue = Some(queue)))
+  }
 }
 
 Place _placeOf[Host](Ticket ticket) {
@@ -610,6 +711,12 @@ _takeUp[Working](Config config, Prose prose, Ticket ticket, Place place) {
   }
 }
 
+// It has its ticket anew, and was asked for its seat when it had it before.
+SeatTab _stays[Desks, Journal, State<Crew>](Place place, SeatTab tab) {
+  if tab.isGivingWay { _labelTab(place, tab.id, Tabs.stays) }
+  SeatTab(...tab, isGivingWay = False)
+}
+
 _goOn[Working](Ticket ticket, Place place, SeatTab tab) {
   with page = _known(Board.page(ticket.id)).forEach()
   _keep(
@@ -624,6 +731,7 @@ _goOn[Working](Ticket ticket, Place place, SeatTab tab) {
       satAt = Clock.now(),
       filled = 0,
       isRelieved = tab.isRelieved,
+      isGivingWay = tab.isGivingWay,
       movedAt = Clock.now(),
       heard = tab.heard.getOr(page.last())
     )
@@ -648,7 +756,7 @@ _sitDown[Working](Config config, Prose prose, Ticket ticket) {
       now = State.get().machines
         .get(place)
         .flatMap((view) -> Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column))
-      _goOn(ticket, place, now.getOr(tab))
+      _goOn(ticket, place, _stays(place, now.getOr(tab)))
     },
     Ok(_Told(tab)) -> {
       _keep(
@@ -663,6 +771,7 @@ _sitDown[Working](Config config, Prose prose, Ticket ticket) {
           satAt = Clock.now(),
           filled = 0,
           isRelieved = False,
+          isGivingWay = False,
           movedAt = Clock.now(),
           heard
         )

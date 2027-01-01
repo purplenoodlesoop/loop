@@ -23,7 +23,7 @@ run[Go, Async](Config config, Prose prose, Access access) {
   with access.run()
   with Command.run()
   with Client.run()
-  with Host.run(config.projects, config.skills)
+  with Host.run(config.projects, config.skills, config.queue)
   with Desks.run(config.machines)
   inputs = Chan.make(256)
   with Task.scope()

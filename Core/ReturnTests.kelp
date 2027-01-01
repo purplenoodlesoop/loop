@@ -45,11 +45,19 @@ theBodySaysWhatATicketWaitsFor[Test]() {
     Return.waits("Do it.\n  Waits on: #12, #34\nWaits until: 2026-12-24T18:30Z\nIt waits.")
   )
   Test.assertEqual([Until(evening)], Return.waits("Waits until: 2026-12-24T20:30:00+02:00."))
+  Test.assertEqual(
+    [Until(evening)],
+    Return.waits("Waits until: 2026-12-24T18:30Z, for the prices of the test system")
+  )
   Test.assertEqual([], Return.waits("Waits on: the weather\nWaits until: tomorrow\nWaits on:"))
 }
 
+Return.Rest _resting(Bool isWorkRunning) {
+  Return.Rest(since = Samples.morning, isWorkRunning, isFound = True, isRoom = False)
+}
+
 aWaitIsOverWhenAllHasCome[Test]() {
-  resting = Return.Rest(since = Samples.morning, isWorkRunning = True)
+  resting = _resting(True)
   isOver = (Array<Wait> waits) ->
     Return.isOver(waits, resting, Samples.after(10), (ticket) -> ticket == TicketId(12))
   Test.assertEqual(
@@ -70,13 +78,26 @@ aWaitIsOverWhenAllHasCome[Test]() {
 
 theOneWhoLooksAfterTheOthersIsWokenWhileTheyWork[Test]() {
   waits = Return.waits("Look after them.\n\nWaits for work: 30 min")
-  isOver = (Int minute, Bool isWorkRunning) -> Return.isOver(
+  isOver = (Int minute, Bool isWorkRunning) ->
+    Return.isOver(waits, _resting(isWorkRunning), Samples.after(minute), (_) -> False)
+  Test.assertEqual([False, True, False], [isOver(29, True), isOver(30, True), isOver(90, False)])
+}
+
+whatGaveItsSeatUpComesBackWhenThereIsRoomAndNotAtOnce[Test]() {
+  waits = Return.waits("It is slow.\n\nWaits for room.")
+  Test.assertEqual(Some(Samples.after(30)), Return.wakes(waits, Samples.morning))
+  isOver = (Int minute, Bool isFound, Bool isRoom) -> Return.isOver(
     waits,
-    Return.Rest(since = Samples.morning, isWorkRunning),
+    Return.Rest(..._resting(True), isFound, isRoom),
     Samples.after(minute),
     (_) -> False
   )
-  Test.assertEqual([False, True, False], [isOver(29, True), isOver(30, True), isOver(90, False)])
+  Test.assertEqual(
+    [False, False, True],
+    [isOver(29, True, True), isOver(30, True, False), isOver(30, True, True)]
+  )
+  // The owner has asked for it meanwhile.
+  Test.assert(isOver(1, False, False))
 }
 
 theOwnerForbidsWaitingInALine[Test]() {

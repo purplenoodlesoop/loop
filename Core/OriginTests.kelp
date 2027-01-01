@@ -1,0 +1,60 @@
+import Core.Event (Deed, Page)
+import Core.Origin (Origin)
+import Core.Samples
+import Core.Ticket (Ticket, TicketId)
+
+Page _made(Int id, String user, String body, Array<(String, Deed)> since) {
+  page = Samples.page(Samples.waiting(id, Ticket.todo), [(user, Created)] ++ since)
+  Page(...page, body)
+}
+
+Array<Origin> _of(Array<Page> pages) {
+  origins = Origin.origins(Samples.loop, pages)
+  pages.map((page) -> Origin.of(origins, page.ticket))
+}
+
+onlyWhatHasNothingOfTheOwnersIsFound[Test]() {
+  says = (String user, String text) -> [(user, Commented(text))]
+  told = "**Ada**, through helper:\n\nDo it."
+  Test.assertEqual(
+    [Found, Found, Owners, Owners, Owners, Owners, Owners, Owners],
+    _of([
+      _made(1, "loop", "The clock is wrong.", []),
+      _made(2, "loop", "", says("loop", "Progress: half.") ++ says("helper", "Seen.")),
+      _made(3, "ada", "", []),
+      _made(4, "helper", "", []),
+      _made(5, "loop", told, []),
+      _made(6, "loop", "", says("helper", told)),
+      _made(7, "loop", "", says("ada", "Yes.")),
+      _made(8, "loop", "", [("ada", Samples.moved(Ticket.you, Ticket.todo))])
+    ])
+  )
+}
+
+// Loop's sessions make them, and the owner's work is not done without them.
+thePartsOfTheOwnersWorkAreTheOwners[Test]() {
+  Test.assertEqual(
+    [Owners, Owners, Owners, Owners, Found, Found, Owners],
+    _of([
+      _made(1, "ada", "Waits on: #2", []),
+      _made(2, "loop", "Waits on: #3", []),
+      _made(3, "loop", "", []),
+      _made(4, "loop", "Part of: #1", []),
+      _made(5, "loop", "Waits on: #6", []),
+      _made(6, "loop", "Part of: #5", []),
+      // Nobody knows of what.
+      _made(7, "loop", "Part of: #99", [])
+    ])
+  )
+}
+
+theRepairOfMainAndWhatIsUrgentAreNoFinds[Test]() {
+  urgent = _made(2, "loop", "", [])
+  Test.assertEqual(
+    [Pressing, Pressing],
+    _of([
+      _made(1, "loop", "It fails.\n\nRepairs main: web 0123abc", []),
+      Page(...urgent, ticket = Samples.urgent(urgent.ticket))
+    ])
+  )
+}

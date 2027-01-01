@@ -4,6 +4,7 @@
 /// Loop's user holds it in the column where the session got it.
 
 import Core.Event (Deed, Event, EventId, Page)
+import Core.Origin (Origin)
 import Core.Ticket (Slug, Ticket, TicketId, User)
 import Std.Map (Map)
 import Std.String
@@ -31,6 +32,8 @@ type Seat(
   Int filled,
   /// Told to leave the rest to a fresh one.
   Bool isRelieved,
+  /// Told to give its seat to the owner's work.
+  Bool isGivingWay,
   /// When the session last did something.
   Instant movedAt,
   /// What others did up to here has reached the session.
@@ -87,6 +90,17 @@ String relief =
   "what still runs. Leave the ticket in its column, unassigned, in the same step (`kb set <number> " ++
   "--assignee none --comment …`), and end your turn. A fresh session takes it at once. When less than " ++
   "an hour of work is left, finish the ticket instead."
+
+/// To one whose ticket Loop's own sessions found, while work of the owner's waits for a seat.
+String way =
+  "Work of the owner's waits for a seat on this machine, and your ticket is one that loop found by " ++
+  "itself, so it gives way for a while. Begin no new build or test run. One that runs comes to its " ++
+  "end first, and one that only waits for the machine's slot you end. Then push, and write a " ++
+  "`Progress:` comment: its first sentence tells the owner how far the work is, and the rest what " ++
+  "stands, what comes next and how to go on. Put `Waits for room` alone on a line of the ticket's " ++
+  "body, move the ticket to `waiting`, unassigned, and end your turn. It comes back to you by itself. " ++
+  "When less than half an hour of work is left, finish it instead. When it is part of something that " ++
+  "the owner asked for, write `Part of: #<number>` on a line of its body instead, and go on."
 
 /// How what others did on the ticket begins.
 String newsOf(TicketId ticket) {
@@ -150,7 +164,7 @@ Seat seen(Seat seat, Page page) {
 /// The first moment after this one at which `next` may say something else though nothing happened. While
 /// its machine is away there is none.
 Option<Instant> wakes(Seat seat, Sight sight, Instant after) {
-  isLong = seat.filled >= full && !seat.isRelieved && seat.column == Ticket.todo
+  isLong = seat.filled >= full && !seat._isLeaving() && seat.column == Ticket.todo
   relieved = if isLong { [seat.satAt.add(stint)] } else { [] }
   if sight == Away {
     None
@@ -162,7 +176,22 @@ Option<Instant> wakes(Seat seat, Sight sight, Instant after) {
 /// A check is short, and nobody goes on with half of one.
 Bool isDueForRelief(Seat seat, Instant now) {
   isLong = seat.filled >= full && seat.satAt.elapsed(now) >= stint
-  isLong && !seat.isRelieved && seat.column == Ticket.todo
+  isLong && !seat._isLeaving() && seat.column == Ticket.todo
+}
+
+// Its seat is free before long.
+Bool _isLeaving(Seat seat) {
+  seat.isRelieved || seat.isGivingWay
+}
+
+/// Who of these, whose tickets were found, makes room for as many as are `wanted`: the one that sits
+/// longest first. A check is brought to its end.
+Array<(TicketId, Seat)> givingWay(Array<(TicketId, Seat)> found, Int wanted) {
+  leaving = found.count(((_, seat)) -> seat._isLeaving())
+  found
+    .filter(((_, seat)) -> seat.column == Ticket.todo && !seat._isLeaving())
+    .sort(((ticket, seat)) -> (seat.satAt, ticket))
+    .slice(0, (wanted - leaving).max(0))
 }
 
 // Whether the last who moved or assigned it was somebody else than the session.
@@ -227,11 +256,19 @@ String _line(Event event) {
   "${event.user} ${what}"
 }
 
-/// The tickets that get a session now: urgent ones first, then as they come. `room` is how many each
-/// machine still takes, and one that is not there takes none.
+/// Who sits down before whom: what presses, then a check, which is short and nearly done, then the
+/// owner's work, then what Loop's own sessions found. Among equals the older.
+Array<(Ticket, Place)> ordered(Array<(Ticket, Place)> tickets, Map<TicketId, Origin> origins) {
+  tickets.sort(((ticket, _)) -> {
+    origin = Origin.of(origins, ticket)
+    (origin != Pressing, ticket.column != Ticket.check, origin == Found, ticket.id)
+  })
+}
+
+/// The tickets that get a session now, of these in their order. `room` is how many each machine still
+/// takes, and one that is not there takes none.
 Array<Ticket> seated(Array<(Ticket, Place)> tickets, Map<Place, Int> room) {
-  urgentFirst = tickets.sort(((ticket, _)) -> !ticket.isUrgent())
-  (chosen, _) = urgentFirst.fold(([], room), ((chosen, left), (ticket, place)) ->
+  (chosen, _) = tickets.fold(([], room), ((chosen, left), (ticket, place)) ->
     match left.get(place) {
       Some(free) if free > 0 -> (chosen ++ [ticket], left.insert(place, free - 1)),
       else -> (chosen, left)
@@ -239,3 +276,18 @@ Array<Ticket> seated(Array<(Ticket, Place)> tickets, Map<Place, Int> room) {
   )
   chosen
 }
+
+/// Why a ticket gets no session now.
+type Hold = AllTaken | AtRest | NotThere
+
+/// A ticket that waits for a seat, as the host's other programs read it.
+type Queued(
+  TicketId ticket,
+  /// Its name among the host's machines, and nothing for the one that Loop runs on.
+  Option<String> machine,
+  Hold hold,
+  /// Those that go before it there, the next one first.
+  Array<TicketId> before,
+  /// Those that have that machine's seats.
+  Array<TicketId> seated
+)

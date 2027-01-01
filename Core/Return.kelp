@@ -16,6 +16,8 @@ type Wait =
   /// `Waits for work: 30 min`: it has rested as long, and a session works on another ticket. For the
   /// ticket whose sessions look after the others.
   | WhileWorkRuns(Duration)
+  /// `Waits for room`: it gave its seat to the owner's work.
+  | ForRoom
 
 /// The column that the ticket came from, and Todo when there is none.
 Slug column(Page page) {
@@ -35,8 +37,20 @@ Bool isAnswered(Page page) {
   })
 }
 
-/// How a ticket in Waiting stands: since when it rests, and whether others are worked on.
-type Rest(Instant since, Bool isWorkRunning)
+/// How a ticket in Waiting stands.
+type Rest(
+  Instant since,
+  /// Whether others are worked on.
+  Bool isWorkRunning,
+  /// Loop's own sessions found it (`Core.Origin`).
+  Bool isFound,
+  /// Its machine has a seat that nobody else waits for.
+  Bool isRoom
+)
+
+/// One that gives its seat up had it as long at least, and rests as long, so that it does not go back and
+/// forth.
+Duration spell = Time.minutes(30)
 
 /// Whether all that it waits for has come. One that says nothing of it stays until somebody moves it.
 Bool isOver[r](Array<Wait> waits, Rest rest, Instant now, Bool fn[r](TicketId) isDone) {
@@ -44,7 +58,8 @@ Bool isOver[r](Array<Wait> waits, Rest rest, Instant now, Bool fn[r](TicketId) i
     waits.all((wait) -> match wait {
       OnTickets(tickets) -> tickets.all(isDone),
       Until(time) -> time <= now,
-      WhileWorkRuns(least) -> rest.isWorkRunning && rest.since.elapsed(now) >= least
+      WhileWorkRuns(least) -> rest.isWorkRunning && rest.since.elapsed(now) >= least,
+      ForRoom -> !rest.isFound || (rest.isRoom && rest.since.elapsed(now) >= spell)
     })
 }
 
@@ -53,7 +68,8 @@ Option<Instant> wakes(Array<Wait> waits, Instant since) {
   times = waits.filterMap((wait) -> match wait {
     OnTickets(_) -> None,
     Until(time) -> Some(time),
-    WhileWorkRuns(least) -> Some(since.add(least))
+    WhileWorkRuns(least) -> Some(since.add(least)),
+    ForRoom -> Some(since.add(spell))
   })
   times.maximum((at) -> at)
 }
@@ -68,7 +84,12 @@ Array<Wait> waits(String body) {
 }
 
 Option<Wait> _wait(String line) {
-  readers = [("Waits on:", _tickets), ("Waits until:", _time), ("Waits for work:", _pause)]
+  readers = [
+    ("Waits on:", _tickets),
+    ("Waits until:", _time),
+    ("Waits for work:", _pause),
+    ("Waits for room", (_) -> Some(ForRoom))
+  ]
   readers.filterMap(((start, read)) -> line.stripPrefix(start).flatMap(read)).get(0)
 }
 
@@ -77,9 +98,14 @@ Option<Wait> _pause(String text) {
 }
 
 Option<Wait> _tickets(String text) {
-  words = text.replace(",", " ").words()
-  tickets = words.filterMap((word) -> _bare(word).stripPrefix("#").flatMap(Ticket.parse))
+  tickets = ticketsIn(text)
   if tickets == [] { None } else { Some(OnTickets(tickets)) }
+}
+
+/// Those that the text names: `#12, #34`.
+Array<TicketId> ticketsIn(String text) {
+  words = text.replace(",", " ").words()
+  words.filterMap((word) -> _bare(word).stripPrefix("#").flatMap(Ticket.parse))
 }
 
 // Seconds may be left out, which `Time.parse` does not take.
@@ -94,5 +120,5 @@ Option<Wait> _time(String text) {
 }
 
 String _bare(String word) {
-  word.stripSuffix(".").getOr(word)
+  word.stripSuffix(".").getOr(word.stripSuffix(",").getOr(word))
 }

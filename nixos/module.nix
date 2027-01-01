@@ -51,6 +51,7 @@ let
             LOOP_PROSE = "${../prose}";
             LOOP_PROJECTS = "${cfg.stateDir}/projects";
             LOOP_WORK = "${cfg.stateDir}/work";
+            LOOP_QUEUE = "${cfg.stateDir}/queue.json";
             LOOP_MODEL = cfg.model;
             LOOP_CAP = toString cfg.cap;
             LOOP_DESKD = cfg.deskd.socket;

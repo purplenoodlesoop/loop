@@ -3,7 +3,7 @@
 
 import Core.Event (Deed, Event, EventId, Page)
 import Core.Samples
-import Core.Seats (Manner, Place, TabId)
+import Core.Seats (Manner, Place, Queued, TabId)
 import Core.Ticket (Ticket, TicketId)
 import Daemon.Board (Board, BoardError, Holder)
 import Daemon.Config (Config)
@@ -38,6 +38,8 @@ type World(
   /// What the host file of each project says.
   Map<String, String> machines,
   Instant now,
+  /// What Loop said last of what waits for a seat.
+  Array<Queued> queue,
   Array<Did> did
 )
 
@@ -277,6 +279,7 @@ a _onHost[State<World>, r](a fn[Host, Journal, Clock, State<World>, r]() action)
   match action() {
     Host.machineOf(Ticket.Project(name)) -> State.get().machines.get(name),
     Host.refreshSkills() -> (),
+    Host.tellQueue(queue) -> State.update((world) -> World(...world, queue)),
     Journal.write(_, _) -> (),
     Clock.now() -> State.get().now,
     Clock.sleep(_) -> ()

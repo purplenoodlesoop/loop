@@ -1,0 +1,71 @@
+/// Whose work a ticket is, which decides who sits down first and who gives way.
+
+import Core.Event (Deed, Page)
+import Core.Return (Wait)
+import Core.Ticket (Ticket, TicketId, User)
+import Std.Map (Map)
+
+type Origin =
+  /// Urgent, or the repair of a main branch that is red.
+  | Pressing
+  /// The owner asked for it, or nobody can say that they did not.
+  | Owners
+  /// Loop's own sessions found it, and nothing of the owner's is in it.
+  | Found
+
+/// Of each of these tickets, which are best all that are open. What a ticket waits for is found only
+/// when the ticket is, and a part only when its whole is.
+Map<TicketId, Origin> origins(User me, Array<Page> pages) {
+  isAlone = (Page page) -> _isOfLoopAlone(me, page)
+  ids = _stillFound(pages.filter(isAlone), pages.filter((page) -> !isAlone(page))).map((page) ->
+    page.ticket.id
+  )
+  Map.fromArray(pages.map((page) -> (
+    page.ticket.id,
+    if _isPressing(page) { Pressing } else if ids.contains(page.ticket.id) { Found } else { Owners }
+  )))
+}
+
+/// Of one that could not be read, only the board's priority is known.
+Origin of(Map<TicketId, Origin> origins, Ticket ticket) {
+  origins.get(ticket.id).getOr(if ticket.isUrgent() { Pressing } else { Owners })
+}
+
+Bool _isPressing(Page page) {
+  page.ticket.isUrgent() || _says(page.body, "Repairs main:") != []
+}
+
+// `**Ada**, through helper:` is how an assistant begins the words that the owner told it.
+Bool _isOfLoopAlone(User me, Page page) {
+  isTold = (String text) -> text.contains("**, through ")
+  isMade = page.events.any((event) -> event.deed == Created && event.user == me.name)
+  hasOthers = page.events.any((event) ->
+    event.isByHuman ||
+    match event.deed {
+      Commented(text) -> isTold(text),
+      else -> False
+    }
+  )
+  isMade && !hasOthers && !isTold(page.body) && !_isPressing(page)
+}
+
+Array<Page> _stillFound(Array<Page> found, Array<Page> others) {
+  ids = found.map((page) -> page.ticket.id)
+  wanted = others
+    .flatMap((page) -> Return.waits(page.body))
+    .flatMap((wait) -> match wait {
+      OnTickets(tickets) -> tickets,
+      else -> []
+    })
+  isStill = (Page page) -> {
+    wholes = _says(page.body, "Part of:").flatMap(Return.ticketsIn)
+    !wanted.contains(page.ticket.id) && wholes.all((whole) -> ids.contains(whole))
+  }
+  go = found.filter((page) -> !isStill(page))
+  if go == [] { found } else { _stillFound(found.filter(isStill), others ++ go) }
+}
+
+// What stands behind this at the beginning of a line.
+Array<String> _says(String body, String start) {
+  body.lines().filterMap((line) -> line.trim().stripPrefix(start))
+}
