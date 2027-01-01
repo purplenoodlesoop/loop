@@ -6,10 +6,15 @@ import Lib.Rpc (Address)
 import Lib.Url (Url)
 import Std.Float
 import Std.Int
+import Std.Json (JsonError)
 import Std.Map (Map)
 import Std.Process
 
+/// A remote worker's board credentials and explicitly authorised routes.
+type Scope(String keyFile, Array<String> projects, String reporter, Option<String> legacyDigest)
+
 type Config(
+  Map<String, Scope> scopes,
   Url board,
   /// The file with the key of Loop's user on the board.
   String keyFile,
@@ -54,6 +59,10 @@ Config read[Go, Fail<ConfigError>]() {
   )
   others = _text("LOOP_MACHINES")
   Config(
+    scopes = mapError(
+      (JsonError error) -> Unread(variable = "LOOP_SCOPES", why = error.errorMessage()),
+      () -> Json.decode(Process.variable("LOOP_SCOPES").getOr("{}"))
+    ),
     board = _parsed("LOOP_BOARD_URL", Url.parse),
     keyFile = _text("LOOP_BOARD_KEY_FILE"),
     link = _text("LOOP_BOARD_LINK"),

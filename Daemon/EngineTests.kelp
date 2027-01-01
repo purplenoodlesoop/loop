@@ -26,6 +26,7 @@ Machine _own =
 Agent _kiro = Agent(id = "kiro", model = "opus", effort = "high", full = Some(18))
 
 Config _config = Config(
+  scopes = Empty.empty(),
   board = _url(),
   keyFile = "",
   link = "https://board.example.org/",
@@ -52,6 +53,7 @@ WorkspaceSnapshot _nothingOpen = DeskSamples.workspace("/projects/web", [])
 // These tickets, and both machines with no tab. `app` runs on the other one.
 World _with(Array<Ticket> tickets) {
   World(
+    hidden = [],
     board = tickets.map((ticket) -> Samples.page(ticket, [("ada", Created)])),
     desks = Map.fromArray([(Here, _nothingOpen), (_work, _nothingOpen)]),
     talks = Empty.empty(),
@@ -970,4 +972,37 @@ aSecondCheckIsAFreshSessionHoweverSoonItComes[Test, Async]() {
     rung(back, (world) -> _moves(world, "loop", 1, Ticket.todo, Ticket.check))
   }
   Test.assertEqual([[_newTab(3, 1)], [_newTab(3, 1)]], [True, False].map(again).map(_did))
+}
+
+theWorkerMustSeeItsTicketBeforeTakingItOrReturningIt[Test, Async]() {
+  scope =
+    Config.Scope(keyFile = "worker", projects = ["app"], reporter = "helper", legacyDigest = None)
+  config = Config(..._config, scopes = Map.fromArray([("work", scope)]))
+  app = (Int n, Slug column) -> Ticket(...Samples.waiting(n, column), projects = [Project("app")])
+  one = app(1, Ticket.todo)
+  two = app(2, Ticket.waiting)
+  three = Ticket(...app(3, Ticket.todo), projects = [Project("app"), Project("web")])
+  wait = Samples.page(two, [
+    ("helper", Samples.moved(Ticket.todo, Ticket.waiting)),
+    ("helper", Commented(text = "Waits for board access: app"))
+  ])
+  world = World(
+    ..._with([]),
+    machines = Empty.empty(),
+    hidden = [one.id, two.id],
+    board = [Samples.page(one, [("ada", Created)]), wait, Samples.page(three, [("ada", Created)])]
+  )
+  (crew, refused) = TestWorld.through(
+    config,
+    (Engine.empty, world),
+    [_reached(world, Here), _reached(world, _work), Rung]
+  )
+  Test.assertEqual(world.board, refused.board)
+  Test.assertEqual([], refused.did)
+  (after, restored) =
+    TestWorld.through(config, (crew, World(...refused, hidden = [])), [Rung, Rung])
+  Test.assertEqual(Some(_work), after.seats.get(one.id).map((seat) -> seat.place))
+  Test.assertEqual(Some(Ticket.todo), restored.page(two.id).map((page) -> page.ticket.column))
+  Test.assertEqual(Some(3), restored.page(two.id).map((page) -> page.events.length()))
+  Test.assertEqual(Some(three), restored.page(three.id).map((page) -> page.ticket))
 }

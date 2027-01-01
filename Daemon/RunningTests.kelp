@@ -2,7 +2,8 @@
 // socket, and one ticket on its way into a tab.
 
 import Core.Seats (Place)
-import Daemon.Board (Access)
+import Core.Ticket
+import Daemon.Board (Access, Board)
 import Daemon.Config (Config)
 import Daemon.Running
 import Desk.Briefing (Prose)
@@ -47,6 +48,7 @@ Response _json(String text) {
 Array<Route<[State<_Stage>, r]>> _board(Chan<String> patches, Chan<()> working) {
   [
     Web.at("api", [
+      Web.at("capabilities", [Web.on(Get, (_) -> _json("{\"ticket_last_guard\":1}"))]),
       Web.at("me", [Web.on(Get, (_) -> _json("{\"id\":2,\"name\":\"loop\"}"))]),
       Web.at("stream", [
         Web.streaming(Get, (_, _) -> Web.inParts(Okay, (send) -> {
@@ -119,6 +121,7 @@ Config _config(String folder, Access access) {
     keyFile = None
   )
   Config(
+    scopes = Empty.empty(),
     board = access.url,
     keyFile = "",
     link = "https://board.example.org",
@@ -183,4 +186,42 @@ aTicketGetsItsTabAndItsTabGetsTheNews[Test, Go, Async]() {
     all
   })
   Test.assertEqual(Ok(Ok(Ok([()]))), ended)
+}
+
+theWorkerReadsAndWritesWithItsOwnKeyAndGuardsTheLastEvent[Test, Go, Async]() {
+  patches = Chan.make(1)
+  run = () -> {
+    with folder = File.temporary()
+    file = "${folder}/key"
+    File.replace(file, "scoped-key\n")
+    here = match Ip.parse("127.0.0.1") {
+      Some(ip) -> Plain(Endpoint(ip, port = 0)),
+      None -> unreachable("it is an address")
+    }
+    with bound = Web.serve(here, Web.usual, _board(patches, Chan.make(1)))
+    access = Access(url = Web.url(bound), key = secret("full-key"))
+    with Board.client.run()
+    with access.run()
+    me = Board.me().orRaise()
+    ticket = Board.page(Ticket.TicketId(7)).orRaise().ticket
+    page = Board.scoped(file, me, ticket).orRaise()
+    Board.guarded(
+      file,
+      me,
+      page,
+      Board.Change(to = None, holder = Board.Loop, comment = "")
+    ).orRaise()
+    patches.receive()
+  }
+  (ended, _) = runState(Waiting, () -> {
+    Result<FileError, Result<CannotListen, Result<Board.BoardError, Option<String>>>> all =
+      try(() -> try(() -> try(run)))
+    all
+  })
+  Test.assertEqual(
+    Ok(Ok(Ok(Some(
+      "scoped-key {\"assignee\":\"me\",\"column\":\"todo\",\"comment\":\"\",\"if_column\":\"todo\",\"if_entry\":4,\"if_last\":4}"
+    )))),
+    ended
+  )
 }

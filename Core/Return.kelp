@@ -2,7 +2,10 @@
 /// that the question has settled itself, one in Waiting when that for which it waits has come.
 
 import Core.Event (Deed, Page)
-import Core.Ticket (Slug, TicketId)
+import Core.Ticket (Project, Slug, TicketId)
+import Lib.Hash
+import Lib.Hex
+import Std.Bytes
 import Std.String
 import Std.Int
 import Std.Time (Duration, Instant)
@@ -35,6 +38,34 @@ Bool isAnswered(Page page) {
     Commented(text) -> (event.isByHuman || text.contains(Event.forTheSession)) && event.id > entry,
     else -> False
   })
+}
+
+/// Only an uninterrupted move and access-only comment by the designated agent.
+/// The legacy template ends in the sole project name and a period.
+Bool forAccess(Page page, String reporter, Option<String> legacyDigest) {
+  ticket = page.ticket
+  since = Event.newestFirst(page.events).filter((event) -> event.id >= page.entry())
+  hasWait = page.body.lines().any((line) -> line.trim().toLower().startsWith("waits "))
+  if ticket.column != Ticket.waiting || ticket.holder != None || hasWait || !mayRest(page.body) {
+    False
+  } else {
+    match (ticket.projects, since) {
+      ([Project(project)], [note, move])
+          if since.all((event) -> !event.isByHuman && event.user == reporter) ->
+        match (move.deed, note.deed) {
+          (Moved(from = Some(from), to = Some(to)), Commented(text))
+              if (from == Ticket.todo || from == Ticket.check) && to == Ticket.waiting ->
+            text == "Waits for board access: ${project}" ||
+            text
+              .stripSuffix("${project}.")
+              .any((prefix) ->
+                legacyDigest == Some(Hex.encode(Hash.sha256(Bytes.fromString(prefix))))
+              ),
+          else -> False
+        },
+      else -> False
+    }
+  }
 }
 
 /// How a ticket in Waiting stands.

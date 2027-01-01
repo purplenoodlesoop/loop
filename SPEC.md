@@ -231,3 +231,18 @@ its default branch before each new session, which finds it by `LOOP_SKILLS`.
 that `Desk/V1` fits desk's `.proto` files (`nix run .#generate`), and on x86_64-linux the trial
 (`nix/trial.nix`): a virtual machine with the module that stands in the README, agentboard as it is
 published and desk, where `nix/claude.py` stands in for Claude Code. It needs KVM.
+
+### Restricted board access
+
+A machine in `services.loop.scopes` runs the projects in its explicit grant. Its grant takes
+precedence over host files. A file can route further work there, but cannot give the worker access.
+Loop checks every project and reads the ticket with that worker's board key as Loop's user before
+assigning it. A refusal, including a scoped 404, leaves it alone. Other tickets can take the seat.
+Claims and returns use the same restricted credential and require the board's `ticket_last_guard`
+capability. The board checks `if_last` against the most recent event in the write transaction.
+
+For an unassigned ticket on a single project, the configured reporting agent can move it from Todo
+or Check to Waiting and comment exactly `Waits for board access: <project>`. Only that pair of
+events counts, with no later activity or body wait. A host may recognise an older exact comment
+by the SHA-256 of its prefix before the project name and final period. On the next board or machine
+event or restart, Loop returns it to the prior column only if the worker sees the same page.

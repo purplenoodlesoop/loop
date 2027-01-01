@@ -8,7 +8,7 @@ import Core.Return
 import Core.Seats (Hold, Length, Manner, Place, Queued, Seat, Sight, Step, TabId)
 import Core.Ticket (Slug, Ticket, TicketId, User)
 import Daemon.Board (Board, BoardError, Change, Holder)
-import Daemon.Config (Config)
+import Daemon.Config (Config, Scope)
 import Daemon.Host (Host)
 import Daemon.Journal (Journal)
 import Desk.Briefing (Prose)
@@ -366,14 +366,17 @@ _lookOnce[Working](Config config, Prose prose) {
     worked = Board.tickets(Ticket.check).orRaise() ++ Board.tickets(Ticket.todo).orRaise()
   ))
   with board = _known(read).forEach()
-  placed = _placed(config, board.worked)
+  placed = _placed(config, board.me, board.worked)
   resting = board.resting.filterMap((ticket) -> _known(Board.page(ticket.id)))
   origins = Origin.origins(board.me, resting)
   room = _room(config, board.me, placed)
   resting.forEach((page) -> {
-    place = _placeOf(page.ticket)
+    place = _placeOf(config, page.ticket)
     waiting = placed.count(((ticket, at)) -> ticket.holder == None && at == place)
     _giveBack(
+      config,
+      board.me,
+      place,
       page,
       Return.Rest(
         since = page.ticket.updatedAt,
@@ -415,7 +418,13 @@ Bool _changes[Board, Journal, State<Crew>](Ticket ticket, Change change) {
   _tried(Board.change(ticket, change), "board", why) != None
 }
 
-_giveBack[Board, Journal, Clock, State<Crew>](Page page, Return.Rest rest) {
+_giveBack[Board, Journal, Clock, State<Crew>](
+  Config config,
+  User me,
+  Place place,
+  Page page,
+  Return.Rest rest
+) {
   ticket = page.ticket
   waits = Return.waits(page.body)
   isDue = if ticket.column == Ticket.you {
@@ -423,7 +432,16 @@ _giveBack[Board, Journal, Clock, State<Crew>](Page page, Return.Rest rest) {
   } else {
     !Return.mayRest(page.body) || Return.isOver(waits, rest, Clock.now(), _isDone)
   }
-  if isDue {
+  scope = _scope(config, place)
+  accessOnly = scope.any((one) -> Return.forAccess(page, one.reporter, one.legacyDigest))
+  if accessOnly && config.machines.contains(place) {
+    with one = scope.forEach()
+    with visible = _visible(one, me, ticket).forEach()
+    if visible == page {
+      _ =
+        _guard(one, me, page, Change(to = Some(Return.column(page)), holder = Nobody, comment = ""))
+    }
+  } else if isDue {
     to = Return.column(page)
     if _changes(ticket, Change(to = Some(to), holder = Nobody, comment = "")) {
       Slug(name) = to
@@ -617,7 +635,7 @@ _settle[Working](Config config, Prose prose, User me, Array<Ticket> worked, Aske
     // It heard nothing yet, and at worst hears it twice.
     (Some(_), Some(ticket)) -> {
       _forget(id)
-      _sitDown(config, prose, ticket)
+      _sitDown(config, prose, me, ticket)
     },
     else -> {
       until = asked.at.add(_grace)
@@ -656,7 +674,7 @@ _seat[Working](
   Array<Page> resting
 ) {
   held = placed.filter(((ticket, _)) -> ticket.isHeldBy(me))
-  held.forEach(((ticket, place)) -> _takeUp(config, prose, ticket, place))
+  held.forEach(((ticket, place)) -> _takeUp(config, prose, me, ticket, place))
   crew = State.get()
   room = _room(config, me, placed)
   waiting =
@@ -674,9 +692,9 @@ _seat[Working](
   chosen = Seats.seated(ordered, room)
   chosen.forEach((ticket) -> {
     // The one before may have found that the machine does not answer.
-    answers = !State.get().unread.contains(_placeOf(ticket))
-    if answers && _changes(ticket, Change(to = None, holder = Loop, comment = "")) {
-      _sitDown(config, prose, Ticket(...ticket, holder = Some(me.id)))
+    answers = !State.get().unread.contains(_placeOf(config, ticket))
+    if answers && _claim(config, me, ticket) {
+      _sitDown(config, prose, me, Ticket(...ticket, holder = Some(me.id)))
     }
   })
   left = ordered.filter(((ticket, _)) -> !chosen.contains(ticket))
@@ -744,13 +762,66 @@ _tellQueue[Host, State<Crew>](
   }
 }
 
-Place _placeOf[Host](Ticket ticket) {
-  Machines.placeOf(ticket.projects.get(0).flatMap((project) -> Host.machineOf(project)))
+Place _placeOf[Host](Config config, Ticket ticket) {
+  route = ticket.projects
+    .get(0)
+    .flatMap((project) -> {
+      Ticket.Project(name) = project
+      named = config.scopes.toArray().find(((_, scope)) -> scope.projects.contains(name))
+      match named {
+        Some((machine, _)) -> Some(machine),
+        None -> Host.machineOf(project)
+      }
+    })
+  Machines.placeOf(route)
+}
+
+Option<Scope> _scope(Config config, Place place) {
+  match place {
+    Here -> None,
+    There(name) -> config.scopes.get(name)
+  }
+}
+
+Option<Page> _visible[Board, Journal, State<Crew>](Scope scope, User me, Ticket ticket) {
+  approved =
+    ticket.projects != [] &&
+    ticket.projects.all((Ticket.Project(name)) -> scope.projects.contains(name))
+  if !approved {
+    Journal.write("access", "#${ticket.id.format()} outside the worker's configured projects")
+    None
+  } else {
+    match Board.scoped(scope.keyFile, me, ticket) {
+      Ok(page)
+          if page.ticket.id == ticket.id &&
+            page.ticket.column == ticket.column &&
+            page.ticket.projects == ticket.projects &&
+            page.ticket.holder == ticket.holder -> Some(page),
+      Ok(_) -> None,
+      Err(Declined(status, ...)) if [401, 403, 404].contains(status) -> {
+        Journal.write("access", "#${ticket.id.format()} not visible to the worker (${status})")
+        None
+      },
+      Err(error) -> _known(Err(error))
+    }
+  }
+}
+
+Bool _guard[Board, Journal, State<Crew>](Scope scope, User me, Page page, Change change) {
+  _known(Board.guarded(scope.keyFile, me, page, change)) != None
+}
+
+Bool _claim[Working](Config config, User me, Ticket ticket) {
+  change = Change(to = None, holder = Loop, comment = "")
+  match _scope(config, _placeOf(config, ticket)) {
+    None -> _changes(ticket, change),
+    Some(scope) -> _visible(scope, me, ticket).any((page) -> _guard(scope, me, page, change))
+  }
 }
 
 // Each with its machine, without those whose machine the host does not have.
-Array<(Ticket, Place)> _placed[Working](Config config, Array<Ticket> tickets) {
-  all = tickets.map((ticket) -> (ticket, _placeOf(ticket)))
+Array<(Ticket, Place)> _placed[Working](Config config, User me, Array<Ticket> tickets) {
+  all = tickets.map((ticket) -> (ticket, _placeOf(config, ticket)))
   isKnown = (Place place) -> config.machines.contains(place)
   lost = all.filter(((_, place)) -> !isKnown(place))
   told = State.get().nowhere
@@ -764,19 +835,26 @@ Array<(Ticket, Place)> _placed[Working](Config config, Array<Ticket> tickets) {
   )
   nowhere = lost.map(((ticket, _)) -> ticket.id)
   State.update((crew) -> Crew(...crew, nowhere))
-  all.filter(((_, place)) -> isKnown(place))
+  all.filter(((ticket, place)) ->
+    isKnown(place) &&
+    (ticket.holder != None ||
+      match _scope(config, place) {
+        None -> True,
+        Some(scope) -> _visible(scope, me, ticket) != None
+      })
+  )
 }
 
 // A ticket in Loop's hands without a session that Loop knows of: after a restart, or handed over so.
 // Its tab goes on when there is one, and as long as the machine is away nobody can say.
-_takeUp[Working](Config config, Prose prose, Ticket ticket, Place place) {
+_takeUp[Working](Config config, Prose prose, User me, Ticket ticket, Place place) {
   crew = State.get()
   if !crew.seats.contains(ticket.id) && !crew.unsure.contains(ticket.id) {
     with view = crew._view(place).forEach()
     with page = _known(Board.page(ticket.id)).forEach()
     match Tabs.goingOn(Tabs.all(view.workspace), page, ticket.column) {
       Some(tab) -> _goOn(config, ticket, place, tab),
-      None -> if !view.isResting { _sitDown(config, prose, ticket) }
+      None -> if !view.isResting { _sitDown(config, prose, me, ticket) }
     }
   }
 }
@@ -816,10 +894,14 @@ _goOn[Working](Config config, Ticket ticket, Place place, SeatTab tab) {
   Journal.write("seat", "#${ticket.id.format()} goes on in ${id}")
 }
 
-_sitDown[Working](Config config, Prose prose, Ticket ticket) {
+_sitDown[Working](Config config, Prose prose, User me, Ticket ticket) {
   number = ticket.id.format()
-  place = _placeOf(ticket)
-  with page = _known(Board.page(ticket.id)).forEach()
+  place = _placeOf(config, ticket)
+  current = match _scope(config, place) {
+    None -> _known(Board.page(ticket.id)),
+    Some(scope) -> _visible(scope, me, ticket)
+  }
+  with page = current.forEach()
   heard = page.last()
   opened = try(() -> _tab(
     config,
