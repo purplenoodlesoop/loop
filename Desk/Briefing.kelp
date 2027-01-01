@@ -3,7 +3,7 @@
 import Core.Seats
 import Core.Ticket (Slug, TicketId)
 import Desk.Machines (Agent, Machine)
-import Desk.V1.Tabs (NewAgent, NewClaude, Offscreen, OpenRequest, Placement, What, Where)
+import Desk.V1.Tabs (NewAgent, NewClaude, NewShell, Offscreen, OpenRequest, Placement, What, Where)
 import Lib.Rpc (Address)
 import Std.File (FileError)
 import Std.Map (Map)
@@ -22,6 +22,22 @@ Prose read[Go, Fail<FileError>](String folder) {
   )
 }
 
+/// A shell off the owner's screen that runs this command.
+OpenRequest shell(String project, Map<String, String> labels, String command) {
+  OpenRequest(
+    projectId = project,
+    what = Some(WhatNewShell(newShell = NewShell(command))),
+    placement = Some(Placement(where = Some(WhereOffscreen(offscreen = Offscreen)))),
+    labels,
+    instructions = "",
+    model = "",
+    permissionMode = "",
+    cwd = "",
+    prompt = "",
+    effort = ""
+  )
+}
+
 /// A new tab: off the owner's screen, with every tool allowed. `model` is that of Claude Code.
 OpenRequest tab(
   String project,
@@ -30,7 +46,9 @@ OpenRequest tab(
   TicketId ticket,
   Slug column,
   Prose prose,
-  String model
+  String model,
+  /// One before it grew long and left it the rest.
+  Bool isGoingOn
 ) {
   role = if column == Ticket.check { prose.check } else { prose.todo }
   told = "${prose.session}\n\n${role}"
@@ -52,9 +70,20 @@ OpenRequest tab(
     model = runs,
     permissionMode = "bypassPermissions",
     cwd = machine.projects,
-    prompt = "Ticket ${ticket.format()}.",
+    prompt = if isGoingOn { goesOn(ticket) } else { "Ticket ${ticket.format()}." },
     effort
   )
+}
+
+/// To a fresh one after one that had grown long. A long ticket, read whole, is a good part of what the one before was relieved of.
+String goesOn(TicketId ticket) {
+  number = ticket.format()
+  "Ticket ${number}. Another session worked on it until now and left you the rest. Read its body, what " ++
+    "the owner wrote, what was decided and its last comments, in place of the whole ticket:\n\n" ++
+    "kb show ${number} | jq '{title, column, body, comments: ([.events[] | select(.type == \"comment\")] | " ++
+    ".[:-3] as $old | [$old[] | select(.user_kind == \"human\" or (.body | test(\"^(Done when|Decided):" ++
+    "|[*][*], through \")))] + .[-3:] | map({user, body}))}'\n\n" ++
+    "Go on from there. Read older comments, and files that it tells of, only where that is not enough."
 }
 
 /// To a session whose ticket comes back to it.
@@ -94,11 +123,11 @@ whatLoopSaysIsKnownAsItsOwn[Test]() {
 
 aSessionIsToldOfItsRoleAndAnAgentOfItself[Test]() {
   prose = Prose(session = "All.", todo = "Do.", check = "Check.", agent = "Agent.")
-  kiro = Agent(id = "kiro", model = "sonnet", effort = "high")
+  kiro = Agent(id = "kiro", model = "sonnet", effort = "high", full = None)
   told = (Slug column, Option<Agent> agent) -> {
     machine =
       Machine(deskd = Socket("/d.sock"), projects = "/projects", agent, cap = 1, keyFile = None)
-    request = tab("p1", Empty.empty(), machine, TicketId(7), column, prose, "opus")
+    request = tab("p1", Empty.empty(), machine, TicketId(7), column, prose, "opus", False)
     (request.instructions, request.model, request.effort)
   }
   Test.assertEqual(("All.\n\nDo.", "opus", ""), told(Ticket.todo, None))

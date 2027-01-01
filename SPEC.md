@@ -9,7 +9,7 @@ is all that is remembered; loop and any session can stop at any moment and nothi
    room: what is urgent and repairs of `main`, then checks, then what the owner asked for, then what
    loop's own sessions found; among equals the older. One number says how much room a machine has.
 2. **Keep.** A ticket has one session, in one tab of desk, until that has grown long: at a quarter of
-   what it can keep in mind it is told to finish its piece and to leave the rest, written down on the
+   what it can keep in mind, or sooner where the host says so, it is told to finish its piece and to leave the rest, written down on the
    ticket, to a fresh one. A check has a fresh one, and is brought to its end.
 3. **Tell.** What somebody writes on the ticket reaches its session, also in the middle of its work.
    Taking the ticket away stops it.
@@ -125,6 +125,9 @@ a minute, or its stream ends, Loop opens it again and looks once.
   tab is looked for by its labels. One that works has the ticket, or is stopped when somebody took the
   ticket away; one that is idle is told again. Where there is none, it may still come for two minutes,
   and only then another is opened. A refusal is an answer: the tab is gone, and the ticket gets a new one.
+- **A check is over** when its ticket has gone elsewhere than to You or Waiting since it sat down, by the
+  ticket's events. The next check is a fresh session, also when the label that hides the tab of the one before
+  is not seen yet.
 - **What waits in a queue.** What is said to a tab may be read only when its turn ends, and a queue
   outlives the session's hold on its ticket. So when a ticket leaves a session, in whatever way, loop takes
   out of the tab's queue what it said about that ticket, before another session opens. It knows its own
@@ -143,12 +146,38 @@ a minute, or its stream ends, Loop opens it again and looks once.
   the next, and must not do so in a circle.
 
 - **A quarter** is where a fresh session costs less than going on, since each step pays for all that the
-  session keeps in mind. Measured in Kiro in December 2026: a step takes 0.5 credits at 10 %, 0.8 at
-  20 %, 1.6 at 45 % and 2.5 at 70 %, and a new session some 15 until it knows the ticket. It is told
+  session keeps in mind. It is told
   once (label `relieved`), and not in its first hour: a long ticket fills a session as it is read. It keeps the ticket until it hands it on, and gets it back no more.
   It is left to end the turn in which it did (label `last-turn`, when that turn began). One that is in a
   later turn while another session has the ticket is stopped, whatever woke it. deskd tells when a tab's
   turn began, so loop hears of the next one also when it follows without a pause.
+
+- **Where each request costs**, an agent has a limit of its own (`agent.full`), and its sessions twenty
+  minutes at least. Measured in Kiro, 126 sessions and 11,000 requests in December 2026: a request costs
+  0.56 credits at first, 0.75 at 10 %, 1.1 at 20 %, 1.4 at 30 % and 1.8 at 40 %, and adds a quarter of a
+  percent. Until its first change a session took 28 requests and 18 credits in the middle. Where a fresh one
+  needs 20 requests to go on, the sum is least at 18 to 21 %; with 12 sooner, and with 28 later. So
+  what it is handed matters more than the limit: it is told to read the ticket's body, the owner's words, what
+  was decided and the last three comments, and not the whole timeline, which was a third of all that
+  sessions read at their start.
+- **Waiting** costs a request for each look. Kiro has no limit on a command that we know of (one ran 47
+  minutes), so there one command waits for the end of a run. After more than five minutes the next request costs about
+  twice, which is less than two looks. Loop takes it for standing still after eight hours there, and
+  not after four, since the command waits for its turn to build as well.
+- **What it cost** is in `costs.json` in loop's folder, for Kiro, the one agent that we know to tell it. Kiro
+  writes two files of a session when a turn is over, and deskd does not pass on what is in them. So
+  then a shell on that machine, off the screen and closed at once, reads them (`Desk/Kiro`), and deskd tells when it
+  has ended. For each session there are the ticket, its column, whether it went on where another had grown
+  long (`isGoingOn`), the requests and credits of each day, how full it got, and its `beginning`: the requests
+  and credits until it first changed something, which is what a fresh one costs. By these `full` is set. Before
+  there was a limit, a session after a hand-over took 15 requests and 10 credits in the middle, 24 and 19 on
+  average, over 34 of them. The last thousand sessions are kept, and a turn that ends while loop or the machine
+  is away is counted when the session's next one ends. Over `dailyCredits` on a day, the ticket gets one
+  comment that begins `Tell:`, and nothing is stopped.
+- **What fills a session in Kiro**, by letters, in the same sessions: files and `git diff` a third, the
+  commands that it writes itself a sixth, whole tickets an eighth, its thoughts a tenth. The opening is small, 1.3 %
+  of what it can keep: loop's instructions a tenth of that, and the rest Kiro's own, its tools, and the
+  steering files of that machine.
 
 ## Desk
 
@@ -186,7 +215,7 @@ done are hidden, and those of checks that sent the ticket back.
 ## Configuration
 
 `nixos/module.nix`, `services.loop`; each option says what it is. `cap` is the room of this machine and
-of each that names none; `deskd.restPercent` the use at which a machine rests; `machines` the others, each
+of each that names none; `deskd.restPercent` the use at which a machine rests; `dailyCredits` what a day may take before the owner is told; `machines` the others, each
 with the file of the key that its deskd knows this machine by (`keyFile`, from `deskd key <address>`).
 `services.loop.instances.<name>` is another loop on the same host, with its own account, state, board
 and unit `loop-<name>`. deskd has to run as loop's user.

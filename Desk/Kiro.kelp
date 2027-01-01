@@ -1,0 +1,83 @@
+/// What a session in Kiro cost. Kiro writes it into two files when a turn is over, and deskd does not tell
+/// it, so a shell on that machine reads them.
+
+import Core.Costs (Beginning, Figures, Spent)
+import Desk.Machines (Agent, Machine)
+import Lib.Rpc (Address)
+import Std.Char
+import Std.Json (JsonError)
+import Std.String
+
+/// What a shell there runs, which prints the figures in a line. Kiro may still be writing the files when
+/// its turn is over. `None` for another agent, whose sessions tell nothing that we know of.
+Option<String> asks(Machine machine, String session) {
+  isKiro = machine.agent.any((agent) -> agent.id == "kiro")
+  // It stands in a command.
+  isOfAName = (Char one) -> Char.isLetter(one) || Char.isDigit(one) || one == '-'
+  isName = session != "" && session.toArray().all(isOfAName)
+  reads = String.join(_reads.words(), " ")
+  files = "$HOME/.kiro/sessions/cli/${session}.json"
+  if isKiro && isName {
+    Some("sleep 1; exec jq -cn --slurpfile s \"${files}\" --slurpfile l \"${files}l\" '${reads}'")
+  } else {
+    None
+  }
+}
+
+// A change is what it writes with its own tool, or with one of these commands.
+String _reads = """
+  ($s[0].session_state.conversation_metadata.user_turn_metadatas // []) as $turns
+  | [$turns[].metering_usage[] | .value // 0] as $credits
+  | ([$l[] | select(.kind == "AssistantMessage") | any(.data.content[]; .kind == "toolUse" and
+      (.data.name == "write" or ((.data.input.command? // "") | tostring | test("sed -i|perl -[a-z]*i|apply_patch|write_text|[.]write[(]|git (-C [^ ]+ )?(apply|commit|merge|rebase|mv|rm|cherry-pick)"))))]
+      | index(true)) as $at
+  | {session: $s[0].session_id,
+     full: ([$turns[].final_context_usage_percentage // 0] | max // 0),
+     days: ([$turns[] | {day: (.end_timestamp[:19] + "Z" | fromdateiso8601 | localtime | strftime("%Y-%m-%d")),
+         requests: (.metering_usage | length), credits: ([.metering_usage[].value // 0] | add // 0)}]
+       | group_by(.day) | map({day: .[0].day, requests: (map(.requests) | add), credits: (map(.credits) | add)})),
+     beginning: (if $at == null or $at > ($credits | length) then null
+       else {requests: $at, credits: ($credits[:$at] | add // 0)} end)}
+  """
+
+/// The figures among what the shell has shown.
+Option<Figures> read(String shown) {
+  shown
+    .lines()
+    .filterMap((line) -> {
+      Result<JsonError, Figures> figures = try(() -> Json.decode(line.trim()))
+      figures.toOption()
+    })
+    .last()
+}
+
+theFiguresAreReadAmongWhatElseTheShellSays[Test]() {
+  shown =
+    "Welcome\r\n{\"session\":\"a-1\",\"full\":19.5,\"days\":[{\"day\":\"2027-01-01\",\"requests\":2,\"credits\":1}]," ++
+    "\"beginning\":{\"requests\":1,\"credits\":0.5}}\r\n"
+  Test.assertEqual(
+    Some(Figures(
+      session = "a-1",
+      days = [Spent(day = "2027-01-01", requests = 2, credits = 1.0)],
+      full = 19.5,
+      beginning = Some(Beginning(requests = 1, credits = 0.5))
+    )),
+    read(shown)
+  )
+  Test.assertEqual(None, read("jq: error: Could not open a-1.json\r\n"))
+}
+
+onlyKiroIsAskedAndOnlyForAName[Test]() {
+  machine = (String id) -> Machine(
+    deskd = Socket("/d.sock"),
+    projects = "/projects",
+    agent = Some(Agent(id, model = "opus", effort = "high", full = None)),
+    cap = 1,
+    keyFile = None
+  )
+  isAsked = (String id, String session) -> asks(machine(id), session) != None
+  Test.assertEqual(
+    [True, False, False, False],
+    [isAsked("kiro", "a-1"), isAsked("codex", "a-1"), isAsked("kiro", ""), isAsked("kiro", "$(x)")]
+  )
+}

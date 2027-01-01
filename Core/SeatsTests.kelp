@@ -14,6 +14,7 @@ Seat _seat = Seat(
   isReminded = False,
   satAt = Samples.morning,
   filled = 24,
+  longest = Seats.usual,
   isRelieved = False,
   isGivingWay = False,
   movedAt = Samples.morning,
@@ -46,7 +47,7 @@ whatOthersWriteReachesTheSessionOnce[Test]() {
 }
 
 aLongSessionIsRelievedOnceInTheMiddleOfItsWork[Test]() {
-  long = Seat(..._seat, filled = Seats.full)
+  long = Seat(..._seat, filled = 25)
   relieved = Seat(...long, isRelieved = True)
   after = (Seat seat, Int minute) -> seat.next(Samples.loop, _held([]), Busy, Samples.after(minute))
   // A long ticket has filled it as it was read.
@@ -60,6 +61,22 @@ aLongSessionIsRelievedOnceInTheMiddleOfItsWork[Test]() {
     [True, False, False],
     [long, _seat, check].map((seat) -> seat.isDueForRelief(Samples.after(60)))
   )
+}
+
+aSessionIsRelievedSoonerWhereTheHostSaysSo[Test]() {
+  dear = Seat(..._seat, filled = 18, longest = Seats.upTo(18))
+  Test.assertEqual(
+    [False, True, False],
+    [(dear, 19), (dear, 20), (Seat(...dear, filled = 17), 90)].map(((seat, minute)) ->
+      seat.isDueForRelief(Samples.after(minute))
+    )
+  )
+  Test.assertEqual(Some(Samples.after(20)), dear.wakes(Busy, Samples.morning))
+  // And one command may take longer there.
+  isGivenUp = (Int minute) ->
+    Seat(...dear, filled = 0).next(Samples.loop, _held([]), Busy, Samples.after(minute)) ==
+    IsGivenUp(isToBlame = True)
+  Test.assertEqual([False, True], [480, 481].map(isGivenUp))
 }
 
 whatAnotherSessionWritesForItReachesTheSession[Test]() {

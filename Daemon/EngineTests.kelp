@@ -1,5 +1,6 @@
 // The whole engine against a board and machines in memory.
 
+import Core.Costs
 import Core.Event (Deed, Page)
 import Core.Samples
 import Core.Seats (Hold, Manner, Place, Queued, TabId)
@@ -11,7 +12,7 @@ import Desk.Briefing
 import Desk.Desks (Signal)
 import Desk.Machines (Agent, Machine)
 import Desk.Samples as DeskSamples
-import Desk.V1.Workspace (Tab, WorkspaceSnapshot)
+import Desk.V1.Workspace as Workspace (Tab, WorkspaceSnapshot)
 import Lib.Rpc (Address)
 import Lib.Url (Url)
 import Std.Map (Map)
@@ -22,7 +23,7 @@ Place _work = There("work")
 Machine _own =
   Machine(deskd = Socket("/d.sock"), projects = "/projects", agent = None, cap = 2, keyFile = None)
 
-Agent _kiro = Agent(id = "kiro", model = "opus", effort = "high")
+Agent _kiro = Agent(id = "kiro", model = "opus", effort = "high", full = Some(18))
 
 Config _config = Config(
   board = _url(),
@@ -32,6 +33,8 @@ Config _config = Config(
   skills = None,
   projects = "/projects",
   queue = None,
+  costs = None,
+  dailyCredits = None,
   model = "opus",
   machines = Map.fromArray([(Here, _own), (_work, Machine(..._own, agent = Some(_kiro), cap = 1))]),
   restAt = 90.0
@@ -57,6 +60,8 @@ World _with(Array<Ticket> tickets) {
     machines = Map.fromArray([("app", "work\n"), ("lost", "elsewhere")]),
     now = Samples.morning,
     queue = [],
+    costs = Costs.none,
+    shells = Empty.empty(),
     did = []
   )
 }
@@ -120,6 +125,11 @@ World _moves(World world, String user, Int ticket, Slug from, Slug to) {
 
 Did _newTab(Int number, Int ticket) {
   Opened(place = Here, tab = "tab${number}", prompt = "Ticket ${ticket}.")
+}
+
+// A fresh session goes on with ticket 1 where a relieved one left it.
+Did _freshTab(Int number) {
+  Opened(place = Here, tab = "tab${number}", prompt = Briefing.goesOn(TicketId(1)))
 }
 
 Did _again(String tab, Slug column) {
@@ -437,7 +447,7 @@ aLongSessionLeavesTheRestToAFreshOne[Test, Async]() {
     [Commented(text = "Progress: half."), Assigned(to = None)]
   )
   fresh = _then(anew, leaves)
-  Test.assertEqual([_newTab(2, 1)], _did(fresh))
+  Test.assertEqual([_freshTab(2)], _did(fresh))
   (_, after) = fresh
   Test.assertEqual(Some("true"), after.labels("tab1").get("hidden"))
   // What comes back later is for the fresh one.
@@ -541,7 +551,7 @@ aSessionThatIsToldAgainHearsNothingOld[Test, Async]() {
 
 aRelievedSessionThatBeginsAgainIsStopped[Test, Async]() {
   handed = _relieved()
-  Test.assertEqual([_newTab(2, 1)], _did(handed))
+  Test.assertEqual([_freshTab(2)], _did(handed))
   // It is left to its last words.
   finishing = _then(_then(handed, (world) -> world.works("tab2", True)), _same)
   Test.assertEqual([], _did(finishing))
@@ -590,7 +600,7 @@ aRelievedSessionThatEndsBeforeLoopLooksIsStoppedAsWell[Test, Async]() {
   handed = _then(long, (world) ->
     _does(world.works("tab1", False), "loop", Samples.waiting(1, Ticket.todo), Assigned(to = None))
   )
-  Test.assertEqual([_newTab(2, 1)], _did(handed))
+  Test.assertEqual([_freshTab(2)], _did(handed))
   woken = _then(handed, (world) -> world.works("tab1", True))
   Test.assertEqual([Interrupted(tab = "tab1")], _did(woken))
 }
@@ -873,4 +883,91 @@ whatWaitsForASeatIsSaid[Test, Async]() {
     World(...last, board = last.board.filter((page) -> page.ticket.isHeldBy(Samples.loop)))
   )
   Test.assertEqual([], after.queue)
+}
+
+// The machine with Kiro tells of its tabs again.
+(Crew, World) _tellsAtWork[Async](Config config, (Crew, World) before, World fn(World) change) {
+  (crew, world) = before
+  changed = World(...change(world), did = [])
+  listed = OnMachine(place = _work, signal = Listed(_shown(changed, _work)))
+  TestWorld.through(config, (crew, changed), [listed])
+}
+
+whatASessionCostIsReadWhenItsTurnIsOverAndToldOnceOverTheLimit[Test, Async]() {
+  config = Config(..._config, dailyCredits = Some(10.0))
+  world = _with([Ticket(...Samples.waiting(1, Ticket.todo), projects = [Project("app")])])
+  begun = TestWorld.through(config, (Engine.empty, world), [_reached(world, _work)])
+  // The agent names its session.
+  works = _tellsAtWork(config, begun, (now) -> {
+    named = _shown(now, _work).projects.map((project) -> Workspace.Project(
+      ...project,
+      tabs = project.tabs.map((tab) -> Tab(...tab, sessionId = "a-1"))
+    ))
+    desks = now.desks.insert(_work, WorkspaceSnapshot(..._shown(now, _work), projects = named))
+    World(...now, desks).works("tab1", True)
+  })
+  Test.assertEqual([], _did(works))
+  over = (Int credits) -> (World now) -> World(
+    ...now,
+    shells = Map.fromArray([
+      (
+        "tab2",
+        "{\"session\":\"a-1\",\"full\":9,\"days\":[{\"day\":\"2027-01-01\",\"requests\":3,\"credits\":${credits}}],\"beginning\":null}"
+      )
+    ])
+  )
+  // Its turn ends, and the shell there some seconds later.
+  reads = (Int credits) -> ((Crew, World) state) -> {
+    ended = _tellsAtWork(config, state, (now) -> now.works("tab1", False))
+    asked = _did(ended).filterMap((did) -> match did {
+      Asked(tab, command) -> Some((tab, command.contains("/a-1.json"))),
+      else -> None
+    })
+    Test.assertEqual([("tab2", True)], asked)
+    (crew, now) = ended
+    shown = World(...over(credits)(now), did = [])
+    signals = [Listed(_shown(shown, _work)), Ended(TabId("tab2"))]
+    inputs = signals.map((signal) -> OnMachine(place = _work, signal))
+    read = TestWorld.through(config, (crew, shown), inputs)
+    Test.assert(_did(read).contains(Closed(tab = "tab2")))
+    read
+  }
+  tells = ((Crew, World) state) -> {
+    (_, now) = state
+    now
+      .page(TicketId(1))
+      .fold(0, (_, page) -> page.events.count((event) -> match event.deed {
+        Commented(text) -> text.startsWith("Tell: "),
+        else -> False
+      }))
+  }
+  again = ((Crew, World) state) -> _tellsAtWork(config, state, (now) -> now.works("tab1", True))
+  first = reads(12)(works)
+  second = reads(15)(again(first))
+  Test.assertEqual([1, 1], [first, second].map(tells))
+  (_, last) = second
+  Test.assertEqual(
+    [15.0],
+    last.costs.sessions.flatMap((cost) -> cost.figures.days).map((day) -> day.credits)
+  )
+  // Nothing was stopped for it.
+  Test.assertEqual((Some(Ticket.todo), True), _where(first, 1))
+}
+
+// Loop has set the label that the check is over, and deskd has not told of it yet when the ticket is there
+// again. Or the session that checked is in its last turn still.
+aSecondCheckIsAFreshSessionHoweverSoonItComes[Test, Async]() {
+  // Only the board tells.
+  rung = ((Crew, World) before, World fn(World) change) -> {
+    (crew, world) = before
+    TestWorld.through(_config, (crew, World(...change(world), did = [])), [Rung])
+  }
+  again = (Bool isBusy) -> {
+    checked = _then(_working(), (world) -> _moves(world, "loop", 1, Ticket.todo, Ticket.check))
+    shown = _then(checked, (world) -> world.works("tab1", False).works("tab2", isBusy))
+    back = rung(shown, (world) -> _moves(world, "loop", 1, Ticket.check, Ticket.todo))
+    Test.assertEqual([_again("tab1", Ticket.todo)], _did(back))
+    rung(back, (world) -> _moves(world, "loop", 1, Ticket.todo, Ticket.check))
+  }
+  Test.assertEqual([[_newTab(3, 1)], [_newTab(3, 1)]], [True, False].map(again).map(_did))
 }

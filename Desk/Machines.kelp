@@ -1,6 +1,6 @@
 /// The machines that tickets run on, each with a deskd of its own.
 
-import Core.Seats (Place)
+import Core.Seats (Length, Place)
 import Lib.Rpc (Address)
 import Std.Int
 import Std.Json (JsonError)
@@ -23,8 +23,13 @@ type Machine(
 )
 
 /// A coding agent that deskd runs, by its id there, with the model and the effort that every session
-/// starts with.
-type Agent(String id, String model, String effort)
+/// starts with. One that is as full as `full`, in percent, leaves the rest to a fresh one.
+type Agent(String id, String model, String effort, Option<Int> full)
+
+/// How long the sessions there get.
+Length longest(Machine machine) {
+  machine.agent.flatMap((agent) -> agent.full).fold(Seats.usual, (_, full) -> Seats.upTo(full))
+}
 
 type _Written(
   String address,
@@ -94,7 +99,7 @@ theHostsMachinesAreRead[Test]() {
     keyFile = None
   )
   read = (String text) -> try(() -> here.parse(text))
-  kiro = Agent(id = "kiro", model = "opus", effort = "high")
+  kiro = Agent(id = "kiro", model = "opus", effort = "high", full = Some(18))
   work = Machine(
     deskd = Host(host = "2001:db8::1", port = 7742),
     projects = "/srv",
@@ -106,9 +111,10 @@ theHostsMachinesAreRead[Test]() {
   Test.assertEqual(
     Ok(Map.fromArray([(Here, here), (There("work"), work)])),
     read(
-      "{\"work\":{\"address\":\"2001:db8::1:7741\",\"projects\":\"/srv\",\"cap\":2,\"keyFile\":\"/k\",\"agent\":{\"id\":\"kiro\",\"model\":\"opus\",\"effort\":\"high\"}}}"
+      "{\"work\":{\"address\":\"2001:db8::1:7741\",\"projects\":\"/srv\",\"cap\":2,\"keyFile\":\"/k\",\"agent\":{\"id\":\"kiro\",\"model\":\"opus\",\"effort\":\"high\",\"full\":18}}}"
     )
   )
+  Test.assertEqual([Seats.usual, Seats.upTo(18)], [here, work].map(longest))
   Test.assertEqual(
     Err(NoAddress(":7741")),
     read(

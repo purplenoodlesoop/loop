@@ -1,7 +1,7 @@
 /// The tabs that Loop opened for its tickets, by the labels that it gave them. Desk reads `source`,
 /// `ticket`, `role`, `link` and `hidden`. The others are Loop's own notes.
 
-import Core.Event (EventId)
+import Core.Event (Deed, EventId, Page)
 import Core.Seats (Sight, TabId)
 import Core.Ticket (Slug, Ticket, TicketId)
 import Desk.V1.Workspace (Activity, Tab, WorkspaceSnapshot)
@@ -11,6 +11,8 @@ import Std.Map (Map)
 type SeatTab(
   TabId id,
   TicketId ticket,
+  /// The agent's name for its session.
+  String session,
   /// The column that its session works in.
   Slug role,
   /// Given up, so nobody continues it.
@@ -21,6 +23,8 @@ type SeatTab(
   Bool isGivingWay,
   /// The turn in which it was when its ticket left it, after it was relieved: its last.
   Option<String> lastTurn,
+  /// It went on where another had grown long.
+  Bool isGoingOn,
   /// Out of desk's sidebar.
   Bool isHidden,
   Bool isBusy,
@@ -43,16 +47,38 @@ Option<SeatTab> _seatTab(Tab tab) {
       .map((ticket) -> SeatTab(
         id = TabId(tab.id),
         ticket,
+        session = tab.sessionId,
         role = Slug(label("role").getOr("")),
         isGivenUp = label("continue") == Some("no"),
         isRelieved = label("relieved") == Some("true"),
         isGivingWay = label("gives-way") == Some("true"),
         lastTurn = label("last-turn"),
+        isGoingOn = label("goes-on") == Some("true"),
         isHidden = label("hidden") == Some("true"),
         isBusy = tab.activity == ActivityWorking || tab.activity == ActivityWaiting,
         heard = label("heard").flatMap(Int.parse).map(EventId)
       ))
   }
+}
+
+/// The shells that read what a session cost, each with the session's ticket and role.
+Array<SeatTab> readers(WorkspaceSnapshot workspace) {
+  tabs = workspace.projects.flatMap((project) -> project.tabs)
+  tabs
+    .filter((tab) -> tab.labels.get("source") == Some("loop-cost"))
+    .filterMap((tab) -> _seatTab(Tab(...tab, labels = tab.labels.insert("source", "loop"))))
+}
+
+/// Those of the shell that reads what this one cost.
+Map<String, String> reader(SeatTab tab) {
+  Slug(role) = tab.role
+  Map.fromArray([
+    ("source", "loop-cost"),
+    ("ticket", tab.ticket.format()),
+    ("role", role),
+    ("goes-on", if tab.isGoingOn { "true" } else { "" }),
+    ("hidden", "true")
+  ])
 }
 
 /// The tab of the session that has the ticket in this column, or had it last. That of a check is hidden
@@ -66,6 +92,22 @@ Option<SeatTab> of(Array<SeatTab> tabs, TicketId ticket, Slug column) {
       !(column == Ticket.check && tab.isHidden)
     )
     .last()
+}
+
+/// The same, by what happened to the ticket. Its events tell that a check is over when the label that hides
+/// its tab is not seen yet.
+Option<SeatTab> goingOn(Array<SeatTab> tabs, Page page, Slug column) {
+  of(tabs.filter((tab) -> !tab._isCheckOver(page)), page.ticket.id, column)
+}
+
+// Whether the ticket went elsewhere than to rest since this one, a check, sat down with it.
+Bool _isCheckOver(SeatTab tab, Page page) {
+  rests = [Ticket.you, Ticket.waiting, Ticket.check].map(Some)
+  isOver = (EventId heard) -> page.events.any((event) -> match event.deed {
+    Moved(to, ...) -> event.id > heard && !rests.contains(to),
+    else -> False
+  })
+  tab.role == Ticket.check && tab.heard.any(isOver)
 }
 
 Sight sight(Array<SeatTab> tabs, TabId id) {
@@ -119,6 +161,8 @@ Map<String, String> givesWay = Map.fromArray([("gives-way", "true")])
 
 /// It has its ticket anew.
 Map<String, String> stays = Map.fromArray([("gives-way", "")])
+
+Map<String, String> goesOn = Map.fromArray([("goes-on", "true")])
 
 /// `None` for one that was between two turns.
 Map<String, String> finishes(Option<String> turn) {

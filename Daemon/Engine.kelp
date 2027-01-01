@@ -1,10 +1,11 @@
 /// The one task that knows which session works on which ticket. Whatever happens, it looks at the
 /// board and at the machines' tabs, and does what follows from them.
 
+import Core.Costs (Cost)
 import Core.Event (Page)
 import Core.Origin (Origin)
 import Core.Return
-import Core.Seats (Hold, Manner, Place, Queued, Seat, Sight, Step, TabId)
+import Core.Seats (Hold, Length, Manner, Place, Queued, Seat, Sight, Step, TabId)
 import Core.Ticket (Slug, Ticket, TicketId, User)
 import Daemon.Board (Board, BoardError, Change, Holder)
 import Daemon.Config (Config)
@@ -12,6 +13,7 @@ import Daemon.Host (Host)
 import Daemon.Journal (Journal)
 import Desk.Briefing (Prose)
 import Desk.Desks (DeskError, Desks, Signal, Talk)
+import Desk.Kiro
 import Desk.Machines (Machine)
 import Desk.Tabs (SeatTab)
 import Desk.V1.Claude (QueuedMessage)
@@ -117,6 +119,7 @@ Bool _follow[Working](Config config, Place place, Signal signal) {
         Seat(...seat, movedAt = now, isCut = seat.isCut || crew._sight(seat) != Busy)
       )
       Journal.write("machine", "${Machines.describe(place)} reached")
+      Tabs.readers(workspace).forEach((reader) -> _readCost(config, place, reader.id, True))
       True
     },
     Lost(why) -> {
@@ -127,6 +130,7 @@ Bool _follow[Working](Config config, Place place, Signal signal) {
       False
     },
     Listed(workspace) -> {
+      _askCosts(config, place, view, workspace)
       _show(place, workspace, view.any((one) -> one.isResting))
       // A tab that is at work again by now has not ended its turn.
       if _hasEnded(place) { _read(place) }
@@ -157,6 +161,10 @@ Bool _follow[Working](Config config, Place place, Signal signal) {
         .values()
         .any((seat) -> seat.place == place && seat.tab == tab && seat.isDueForRelief(now))
     },
+    Ended(tab) -> {
+      _readCost(config, place, tab, False)
+      False
+    },
     Used(percent) -> {
       isResting = _isUsedUp(config, place, percent)
       wasResting = view.any((one) -> one.isResting)
@@ -164,6 +172,67 @@ Bool _follow[Working](Config config, Place place, Signal signal) {
       wasResting && !isResting
     }
   }
+}
+
+// What a session cost stands on its machine when its turn is over, and a shell there reads it.
+_askCosts[Working](Config config, Place place, Option<View> before, WorkspaceSnapshot now) {
+  tabs = before.fold([], (_, view) -> Tabs.all(view.workspace))
+  ended = Tabs.all(now).filter((tab) -> !tab.isBusy && Tabs.sight(tabs, tab.id) == Busy)
+  ended.forEach((tab) -> {
+    command = config.machines.get(place).flatMap((machine) -> Kiro.asks(machine, tab.session))
+    project = now.projects.find((one) -> one.tabs.any((other) -> TabId(other.id) == tab.id))
+    match (command, project) {
+      (Some(line), Some(at)) -> Task.start(() -> {
+        opened = Desks.open(place, Briefing.shell(at.id, Tabs.reader(tab), line))
+        _ = Journal.tried(opened, "cost", Desks.errorMessage)
+      }),
+      else -> ()
+    }
+  })
+}
+
+// Keeps what the shell in this tab has read, if it is one of those and has ended, and closes it. One that
+// was there before Loop knew the machine may never end.
+_readCost[Working](Config config, Place place, TabId id, Bool isOld) {
+  view = State.get().machines.get(place)
+  reader = view.flatMap((one) -> Tabs.readers(one.workspace).find((tab) -> tab.id == id))
+  with tab = reader.forEach()
+  shown = Journal.tried(Desks.shown(place, id), "cost", Desks.errorMessage)
+  ended = shown.flatMap((text) -> text)
+  if isOld || ended != None {
+    _ = Journal.tried(Desks.close(place, id), "cost", Desks.errorMessage)
+  }
+  with text = ended.forEach()
+  match Kiro.read(text) {
+    None -> Journal.write("cost", "#${tab.ticket.format()}: its machine does not say"),
+    Some(figures) -> {
+      cost = Cost(ticket = tab.ticket, column = tab.role, isGoingOn = tab.isGoingOn, figures)
+      costs = Host.costs().with(cost)
+      Host.keepCosts(costs)
+      with limit = config.dailyCredits.forEach()
+      with day = costs.over(cost, limit).forEach()
+      if _isToldOf(tab.ticket, Costs.tells(costs.on(day), limit)) {
+        Host.keepCosts(costs.isTold(day))
+      }
+    }
+  }
+}
+
+// Whether this stands on the ticket, from where it reaches the owner's phone. One that a person holds is
+// left alone, and the next cost tells it.
+Bool _isToldOf[Board, Journal](TicketId ticket, String text) {
+  said = try(() -> {
+    me = Board.me().orRaise()
+    page = Board.page(ticket).orRaise()
+    isHeld = page.ticket.isHeldBy(me)
+    isFree = isHeld || page.ticket.holder == None
+    if isFree {
+      holder = if isHeld { Loop } else { Nobody }
+      Board.change(page.ticket, Change(to = None, holder, comment = text)).orRaise()
+    }
+    isFree
+  })
+  Journal.tried(said, "cost", Board.errorMessage).getOr(False)
 }
 
 // An agent takes nothing from the machine's Claude plan.
@@ -543,7 +612,7 @@ _settle[Working](Config config, Prose prose, User me, Array<Ticket> worked, Aske
   match (Tabs.of(tabs, id, asked.ticket.column), held) {
     (Some(tab), _) if tab.isBusy -> {
       _forget(id)
-      _goOn(asked.ticket, asked.place, _stays(asked.place, tab))
+      _goOn(config, asked.ticket, asked.place, _stays(asked.place, tab))
     },
     // It heard nothing yet, and at worst hears it twice.
     (Some(_), Some(ticket)) -> {
@@ -704,11 +773,16 @@ _takeUp[Working](Config config, Prose prose, Ticket ticket, Place place) {
   crew = State.get()
   if !crew.seats.contains(ticket.id) && !crew.unsure.contains(ticket.id) {
     with view = crew._view(place).forEach()
-    match Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column) {
-      Some(tab) -> _goOn(ticket, place, tab),
+    with page = _known(Board.page(ticket.id)).forEach()
+    match Tabs.goingOn(Tabs.all(view.workspace), page, ticket.column) {
+      Some(tab) -> _goOn(config, ticket, place, tab),
       None -> if !view.isResting { _sitDown(config, prose, ticket) }
     }
   }
+}
+
+Length _longest(Config config, Place place) {
+  config.machines.get(place).fold(Seats.usual, (_, machine) -> machine.longest())
 }
 
 // It has its ticket anew, and was asked for its seat when it had it before.
@@ -717,7 +791,7 @@ SeatTab _stays[Desks, Journal, State<Crew>](Place place, SeatTab tab) {
   SeatTab(...tab, isGivingWay = False)
 }
 
-_goOn[Working](Ticket ticket, Place place, SeatTab tab) {
+_goOn[Working](Config config, Ticket ticket, Place place, SeatTab tab) {
   with page = _known(Board.page(ticket.id)).forEach()
   _keep(
     ticket.id,
@@ -730,6 +804,7 @@ _goOn[Working](Ticket ticket, Place place, SeatTab tab) {
       isReminded = False,
       satAt = Clock.now(),
       filled = 0,
+      longest = _longest(config, place),
       isRelieved = tab.isRelieved,
       isGivingWay = tab.isGivingWay,
       movedAt = Clock.now(),
@@ -746,17 +821,22 @@ _sitDown[Working](Config config, Prose prose, Ticket ticket) {
   place = _placeOf(ticket)
   with page = _known(Board.page(ticket.id)).forEach()
   heard = page.last()
-  opened = try(() ->
-    _tab(config, prose, ticket, place, Tabs.labels(config.link, ticket.id, ticket.column, heard))
-  )
+  opened = try(() -> _tab(
+    config,
+    prose,
+    page,
+    ticket,
+    place,
+    Tabs.labels(config.link, ticket.id, ticket.column, heard)
+  ))
   match opened {
     // It hears what is new as any other at work, for which its tab is seen as it is now.
     Ok(_AtWork(tab)) -> {
       _read(place)
       now = State.get().machines
         .get(place)
-        .flatMap((view) -> Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column))
-      _goOn(ticket, place, _stays(place, now.getOr(tab)))
+        .flatMap((view) -> Tabs.goingOn(Tabs.all(view.workspace), page, ticket.column))
+      _goOn(config, ticket, place, _stays(place, now.getOr(tab)))
     },
     Ok(_Told(tab)) -> {
       _keep(
@@ -770,6 +850,7 @@ _sitDown[Working](Config config, Prose prose, Ticket ticket) {
           isReminded = False,
           satAt = Clock.now(),
           filled = 0,
+          longest = _longest(config, place),
           isRelieved = False,
           isGivingWay = False,
           movedAt = Clock.now(),
@@ -803,13 +884,14 @@ type _Found =
 _Found _tab[Working, Fail<DeskError>](
   Config config,
   Prose prose,
+  Page page,
   Ticket ticket,
   Place place,
   Map<String, String> labels
 ) {
   machine = config.machines.get(place).orFail(Unreached("no such machine"))
   view = State.get().machines.get(place).orFail(Unreached("away"))
-  before = Tabs.of(Tabs.all(view.workspace), ticket.id, ticket.column)
+  before = Tabs.goingOn(Tabs.all(view.workspace), page, ticket.column)
   continued = before.flatMap((tab) ->
     if tab.isRelieved {
       _labelTab(place, tab.id, Tabs.givenUp)
@@ -836,8 +918,20 @@ _Found _tab[Working, Fail<DeskError>](
       // They may be new, and this session is the next to read them.
       if place == Here { Host.refreshSkills() }
       project = _project(place, machine, view.workspace, ticket)
-      request =
-        Briefing.tab(project, labels, machine, ticket.id, ticket.column, prose, config.model)
+      isGoingOn = Tabs.all(view.workspace)
+        .filter((tab) -> tab.ticket == ticket.id && tab.role == ticket.column)
+        .last()
+        .any((tab) -> tab.isRelieved)
+      request = Briefing.tab(
+        project,
+        if isGoingOn { labels ++ Tabs.goesOn } else { labels },
+        machine,
+        ticket.id,
+        ticket.column,
+        prose,
+        config.model,
+        isGoingOn
+      )
       _Told(orRaise(_begun(ticket, place, Desks.open(place, request))))
     }
   }

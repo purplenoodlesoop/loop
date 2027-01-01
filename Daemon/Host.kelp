@@ -1,12 +1,13 @@
 /// What the host says of a project, in a file beside its clone, the skills of its sessions, and what Loop
 /// says to the host's other programs.
 
+import Core.Costs (Costs)
 import Core.Seats (Queued)
 import Core.Ticket (Project)
 import Daemon.Journal (Journal)
 import Lib.Command (Commands)
 import Std.File
-import Std.Json
+import Std.Json (JsonError)
 import Std.Task
 import Std.Time
 
@@ -16,25 +17,42 @@ effect Host {
   /// Brings the clone of the skills, when the host has one, to what its remote has now.
   refreshSkills(),
   /// Says what waits for a seat, in place of what was said before.
-  tellQueue(Array<Queued> queue)
+  tellQueue(Array<Queued> queue),
+  /// What the sessions cost, as it was kept last.
+  Costs costs(),
+  keepCosts(Costs costs)
 }
 
-/// `projects` is the folder of the clones, `skills` the clone of the skills, and `queue` the file of what
-/// waits.
+/// `projects` is the folder of the clones, `skills` the clone of the skills, `queue` the file of what waits,
+/// and `costs` that of what the sessions cost.
 a run[Go, Async, Commands, Journal, r](
   String projects,
   Option<String> skills,
   Option<String> queue,
+  Option<String> costs,
   a fn[Host, Journal, r]() action
 ) {
   match action() {
     Host.refreshSkills() -> skills.forEach(_refresh),
-    Host.tellQueue(queued) -> queue.forEach((file) -> {
-      written = try(() -> File.replace(file, Json.encode(queued)))
-      _ = Journal.tried(written, "queue", File.errorMessage)
-    }),
+    Host.tellQueue(queued) -> queue.forEach((file) -> _write(file, Json.encode(queued))),
+    Host.costs() -> costs.flatMap(_costs).getOr(Costs.none),
+    Host.keepCosts(known) -> costs.forEach((file) -> _write(file, Json.encode(known))),
     Host.machineOf(Project(name)) -> try(() -> File.read("${projects}/${name}.machine")).toOption()
   }
+}
+
+_write[Go, Journal](String file, String text) {
+  _ = Journal.tried(try(() -> File.replace(file, text)), "file", File.errorMessage)
+}
+
+// Nothing when there is no file yet, or one that cannot be read.
+Option<Costs> _costs[Go](String file) {
+  try(() -> File.read(file))
+    .toOption()
+    .flatMap((text) -> {
+      Result<JsonError, Costs> read = try(() -> Json.decode(text))
+      read.toOption()
+    })
 }
 
 // A remote that does not answer holds nobody up for long, and the skills stay as they are.

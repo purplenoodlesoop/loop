@@ -1,0 +1,71 @@
+/// What the sessions cost, where the agent tells it, and when the owner is told of it.
+
+import Core.Ticket (Slug, TicketId)
+
+/// What a session spent on a day, as that machine's clock has it.
+type Spent(String day, Int requests, Float credits)
+
+/// What an agent keeps of one of its sessions.
+type Figures(
+  /// The agent's name for it.
+  String session,
+  Array<Spent> days,
+  /// The most that it ever kept in mind, in percent.
+  Float full,
+  /// How much it took until it first changed something, which is what a fresh one costs.
+  Option<Beginning> beginning
+)
+
+type Beginning(Int requests, Float credits)
+
+/// A session of Loop's.
+type Cost(
+  TicketId ticket,
+  /// The column that it worked in.
+  Slug column,
+  /// It went on where another had grown long.
+  Bool isGoingOn,
+  Figures figures
+)
+
+/// All that is known. `told` are the days of which the owner was told.
+type Costs(Array<Cost> sessions, Array<String> told)
+
+Costs none = Costs(sessions = [], told = [])
+
+// Some weeks of them.
+Int _most = 1000
+
+/// The figures of a session are those of all its turns, so they take the place of those before.
+Costs with(Costs costs, Cost cost) {
+  others = costs.sessions.filter((one) -> one.figures.session != cost.figures.session)
+  sessions = others ++ [cost]
+  Costs(...costs, sessions = sessions.slice((sessions.length() - _most).max(0), sessions.length()))
+}
+
+Float on(Costs costs, String day) {
+  costs.sessions
+    .flatMap((cost) -> cost.figures.days)
+    .filter((spent) -> spent.day == day)
+    .map((spent) -> spent.credits)
+    .sum()
+}
+
+/// The last day on which this session worked, when that one is over the limit and the owner does not know.
+Option<String> over(Costs costs, Cost cost, Float limit) {
+  days = cost.figures.days.map((spent) -> spent.day).sort((day) -> day)
+  days
+    .slice((days.length() - 1).max(0), days.length())
+    .find((day) -> costs.on(day) > limit && !costs.told.contains(day))
+}
+
+Costs isTold(Costs costs, String day) {
+  Costs(...costs, told = costs.told ++ [day])
+}
+
+/// To the owner's phone.
+String tells(Float credits, Float limit) {
+  whole = (Float number) -> number.format(0)
+  "Tell: loop's sessions have used ${whole(credits)} credits today, more than the ${whole(limit)} " ++
+    "that you set as a limit for a day. Nothing was stopped for it."
+}

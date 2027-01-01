@@ -52,11 +52,15 @@ let
             LOOP_PROJECTS = "${cfg.stateDir}/projects";
             LOOP_WORK = "${cfg.stateDir}/work";
             LOOP_QUEUE = "${cfg.stateDir}/queue.json";
+            LOOP_COSTS = "${cfg.stateDir}/costs.json";
             LOOP_MODEL = cfg.model;
             LOOP_CAP = toString cfg.cap;
             LOOP_DESKD = cfg.deskd.socket;
             LOOP_MACHINES = builtins.toJSON cfg.machines;
             LOOP_REST_PERCENT = toString cfg.deskd.restPercent;
+          }
+          // lib.optionalAttrs (cfg.dailyCredits != null) {
+            LOOP_DAILY_CREDITS = toString cfg.dailyCredits;
           }
           // lib.optionalAttrs (cfg.skillsRepo != null) { LOOP_SKILLS = skillsClone; };
           preStart = ''
@@ -187,6 +191,7 @@ let
                 id = "kiro";
                 model = "claude-opus-5.5";
                 effort = "high";
+                full = 18;
               };
               description = "The agent that machine's sessions run in instead of Claude Code: its id among deskd's agents, and the model and effort each starts with. The machine's Claude usage does not rest them.";
               type = types.nullOr (
@@ -203,6 +208,12 @@ let
                     effort = mkOption {
                       type = types.str;
                       description = "The effort each session starts with (low, medium, high, xhigh, max).";
+                    };
+                    full = mkOption {
+                      default = null;
+                      example = 18;
+                      description = "How full a session's context may get, in percent, before it leaves the rest of its ticket to a fresh one, after twenty minutes at the earliest; null for a quarter and an hour. For an agent whose every request costs by its context.";
+                      type = types.nullOr (types.ints.between 5 90);
                     };
                   };
                 }
@@ -222,6 +233,13 @@ let
       type = types.ints.positive;
       default = 3;
       description = "How many tickets this machine works on at once, and each of `machines` that names no `cap`.";
+    };
+
+    dailyCredits = mkOption {
+      type = types.nullOr types.ints.positive;
+      default = null;
+      example = 3000;
+      description = "How many credits the sessions may take on a day before the owner is told, once a day; nothing is stopped for it. Only Kiro tells its credits.";
     };
 
     sessionPackages = mkOption {

@@ -30,6 +30,7 @@ type Seat(
   Instant satAt,
   /// How much of what it can keep in mind is used, in percent.
   Int filled,
+  Length longest,
   /// Told to leave the rest to a fresh one.
   Bool isRelieved,
   /// Told to give its seat to the owner's work.
@@ -43,15 +44,24 @@ type Seat(
 /// A session that does nothing for longer is given up.
 Duration patience = Time.hours(1)
 
-/// One that is at work may be in a single command all that while, such as a whole run of the tests.
-Duration patienceAtWork = Time.hours(4)
+/// How long a session gets: it leaves the rest to a fresh one when it is as full as this, in percent, and
+/// has had the ticket for as long as `stint`. A long ticket fills a session as it is read, and would else
+/// go from one to the next.
+type Length(
+  Int full,
+  Duration stint,
+  /// One that is at work may be in a single command for as long, such as a whole run of the tests.
+  Duration command
+)
 
-/// From here on a fresh session costs less, as measured (SPEC.md, A quarter).
-Int full = 25
+/// From there on a fresh session costs less, as measured (SPEC.md, A quarter).
+Length usual = Length(full = 25, stint = Time.hours(1), command = Time.hours(4))
 
-/// Each has as long at least. A long ticket fills a session as it is read, and would else go from one to
-/// the next.
-Duration stint = Time.hours(1)
+/// Where the host says how full one gets, since each request costs. There one command also waits for its
+/// turn to build, and then for the build.
+Length upTo(Int full) {
+  Length(full, stint = Time.minutes(20), command = Time.hours(8))
+}
 
 /// What is seen of a session's tab.
 type Sight =
@@ -86,10 +96,11 @@ String relief =
   "This session has grown long, and each step now costs several times what it cost at first. Finish " ++
   "the piece that you are at and push it. Then write a `Progress:` comment. Its first sentence tells " ++
   "the owner how far the work is, as always, and nothing of sessions, since for them nothing changes. " ++
-  "From the rest a fresh session goes on without you: what stands, what comes next, how to run and check it, what did not work, and " ++
-  "what still runs. Leave the ticket in its column, unassigned, in the same step (`kb set <number> " ++
-  "--assignee none --comment …`), and end your turn. A fresh session takes it at once. When less than " ++
-  "an hour of work is left, finish the ticket instead."
+  "From the rest a fresh session goes on without you, and without reading all again: what stands, what " ++
+  "comes next, the files and lines that matter and what you learned of them, how to run and check it, " ++
+  "what did not work, and what still runs. Leave the ticket in its column, unassigned, in the same " ++
+  "step (`kb set <number> --assignee none --comment …`), and end your turn. A fresh session takes it at " ++
+  "once. When less than ten minutes of work are left, finish the ticket instead."
 
 /// To one whose ticket Loop's own sessions found, while work of the owner's waits for a seat.
 String way =
@@ -153,7 +164,9 @@ Step next(Seat seat, User me, Page page, Sight sight, Instant now) {
 
 // When one that does nothing any more is given up: once its time is over.
 Instant _givenUpAt(Seat seat, Sight sight) {
-  seat.movedAt.add(if sight == Busy { patienceAtWork } else { patience }).add(Time.milliseconds(1))
+  seat.movedAt
+    .add(if sight == Busy { seat.longest.command } else { patience })
+    .add(Time.milliseconds(1))
 }
 
 /// What happens to its ticket counts as something that the session does.
@@ -164,8 +177,8 @@ Seat seen(Seat seat, Page page) {
 /// The first moment after this one at which `next` may say something else though nothing happened. While
 /// its machine is away there is none.
 Option<Instant> wakes(Seat seat, Sight sight, Instant after) {
-  isLong = seat.filled >= full && !seat._isLeaving() && seat.column == Ticket.todo
-  relieved = if isLong { [seat.satAt.add(stint)] } else { [] }
+  isLong = seat.filled >= seat.longest.full && !seat._isLeaving() && seat.column == Ticket.todo
+  relieved = if isLong { [seat.satAt.add(seat.longest.stint)] } else { [] }
   if sight == Away {
     None
   } else {
@@ -175,7 +188,7 @@ Option<Instant> wakes(Seat seat, Sight sight, Instant after) {
 
 /// A check is short, and nobody goes on with half of one.
 Bool isDueForRelief(Seat seat, Instant now) {
-  isLong = seat.filled >= full && seat.satAt.elapsed(now) >= stint
+  isLong = seat.filled >= seat.longest.full && seat.satAt.elapsed(now) >= seat.longest.stint
   isLong && !seat._isLeaving() && seat.column == Ticket.todo
 }
 
